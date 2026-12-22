@@ -1,6 +1,5 @@
 import signFont from '@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff?url';
 import {
-  FALL,
   MOVEMENT_STATES,
   NETWORK_TICK_HZ,
   PLAYER_CENTER_Y,
@@ -13,7 +12,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { MathUtils, Vector3, type Group } from 'three';
 import { Breathing, breathVoice } from './audio/breath';
 import { audio } from './audio/engine';
-import { STEP_VOLUME, stepSurface, STRIDE } from './audio/steps';
+import { Feet } from './audio/steps';
 import { glow } from './facility/beam';
 import { useGameStore } from './game-store';
 import { lerpAngle } from './net/interpolation';
@@ -25,7 +24,6 @@ import { useTorchStore } from './net/torch-store';
 import { requestTeleport, type PlayerSnapshot } from './player-state';
 import { helmetColor } from './helmet';
 import { myStamina } from './stamina';
-import { RUNG } from './walker';
 import { Worker, type WorkerPose } from './Worker';
 
 const SEND_INTERVAL = 1 / NETWORK_TICK_HZ;
@@ -80,12 +78,12 @@ function RemotePlayer({ player, motionReduced }: { player: PlayerView; motionRed
   const tag = useRef<Group>(null);
   const facing = useRef<number | null>(null);
   const last = useRef(new Vector3());
-  const stride = useRef(0);
-  const climbed = useRef(0);
+  const feet = useRef(new Feet(false, breathVoice(player.userId).pitch));
+  const wasUp = useRef(false);
   /** The highest they have been since their feet left the ground; null while on the ground. */
   const peak = useRef<number | null>(null);
   const breathing = useRef(new Breathing(breathVoice(player.userId)));
-  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
+  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle', steps: 0 });
   const carrying = useGameStore(
     (s) => s.view.fuse === 'carried' && s.view.fuseHolder === player.sessionId,
   );
@@ -134,29 +132,21 @@ function RemotePlayer({ player, motionReduced }: { player: PlayerView; motionRed
     const speed = covered > 2 ? 0 : covered / Math.max(delta, 1e-3);
     pose.current.speed = MathUtils.damp(pose.current.speed, Math.min(speed, 7), 12, delta);
     pose.current.state = state;
-    if (climbing && rise < 2) {
-      climbed.current += rise;
-      if (climbed.current > RUNG) {
-        climbed.current -= RUNG;
-        audio.rung(sample);
-      }
-    }
+    // Their steps sound like ours: one per stride actually covered.
+    if (climbing && rise < 2) feet.current.climb(sample, rise);
+    if (state === 'jump' && !wasUp.current) feet.current.takeOff(sample);
+    wasUp.current = state === 'jump' || state === 'fall';
     if (state === 'jump' || state === 'fall') {
       peak.current = Math.max(peak.current ?? sample.y, sample.y);
     } else if (peak.current !== null) {
       const fell = peak.current - sample.y;
       peak.current = null;
-      if (fell > FALL.hurtMetres) audio.hardLanding(sample);
-      if (fell > 0.3 && !climbing) audio.footstep(sample, stepSurface(sample), 1);
+      if (fell > 0.3 && !climbing) feet.current.land(sample, fell);
     }
-    // Their steps sound like ours: one per stride actually covered.
     if ((state === 'walk' || state === 'run') && speed > 0.6) {
-      const before = Math.floor(stride.current);
-      stride.current += moved / STRIDE[state];
-      if (Math.floor(stride.current) !== before) {
-        audio.footstep(sample, stepSurface(sample), STEP_VOLUME[state]);
-      }
+      feet.current.walk(sample, moved, state);
     }
+    pose.current.steps = feet.current.taken;
 
     const vitals = liveBodies.get(player.userId);
     const inRound = player.connected && useGameStore.getState().view.phase === 'playing';
@@ -246,7 +236,7 @@ function SpeakingBars({ radio }: { radio: boolean }) {
 export function OwnWorker({ snapshot }: { snapshot: RefObject<PlayerSnapshot> }) {
   const me = useRoomStore((s) => s.players.find((p) => p.sessionId === s.sessionId));
   const group = useRef<Group>(null);
-  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
+  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle', steps: 0 });
   useFrame(() => {
     const { position, facing } = snapshot.current;
     group.current?.position.copy(position);

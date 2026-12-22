@@ -1,7 +1,7 @@
 /**
- * Recordings of the real world (CREDITS.md says whose): people breathing, a flashlight's button.
- * The file name says what it is: man-in-1.wav, woman-out-3.wav, torch-click-2.wav. Another file
- * in the folder joins by itself.
+ * Recordings of the real world (CREDITS.md says whose): people breathing, boots and hands, a
+ * flashlight's button. The file name says what it is: man-in-1.wav, stairs-3.wav, land-metal-2.wav.
+ * Another file in the folder joins by itself.
  */
 const FILES = import.meta.glob<string>('./recordings/*.wav', {
   eager: true,
@@ -21,6 +21,8 @@ export interface BreathClip {
 }
 
 const buffers = new Map<string, AudioBuffer>();
+/** Names of the loaded ones by kind: 'land-metal' → land-metal-1, land-metal-2… */
+const kinds = new Map<string, string[]>();
 /** The breaths that are loaded and ready to play. */
 export const breathClips: BreathClip[] = [];
 let loading = false;
@@ -37,6 +39,8 @@ export async function loadRecordings(context: BaseAudioContext): Promise<void> {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const buffer = await context.decodeAudioData(await response.arrayBuffer());
         buffers.set(id, buffer);
+        const kind = id.replace(/-\d+$/, '');
+        kinds.set(kind, [...(kinds.get(kind) ?? []), id].sort(byNumber));
         const breath = /^(man|woman)-(in|out)-\d+$/.exec(id);
         if (!breath) return;
         breathClips.push({
@@ -57,8 +61,15 @@ export function recording(id: string): AudioBuffer | undefined {
   return buffers.get(id);
 }
 
-/** Any one of the recordings whose name starts like this. */
-export function anyRecording(name: string): AudioBuffer | undefined {
-  const all = [...buffers.keys()].filter((id) => id.startsWith(`${name}-`));
+const byNumber = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+
+/** The recordings of one kind that are loaded, for example of 'stairs'. */
+export function recordingIds(kind: string): readonly string[] {
+  return kinds.get(kind) ?? [];
+}
+
+/** Any one of the recordings of a kind. */
+export function anyRecording(kind: string): AudioBuffer | undefined {
+  const all = recordingIds(kind);
   return buffers.get(all[Math.floor(Math.random() * all.length)] ?? '');
 }

@@ -312,7 +312,7 @@ export const sq: Messages = {
   'settings.graphicsHint': 'Cilësia më e ulët heq hijet dhe efektet dhe vizaton më pak piksela.',
   'credits.title': 'Kreditet',
   'credits.assets':
-    'Çdo model, teksturë dhe tingull në objekt krijohet nga vetë loja, përveç frymëmarrjes dhe klikimit të elektrikut: ato janë regjistrime të vërteta.',
+    'Çdo model, teksturë dhe tingull në objekt krijohet nga vetë loja, përveç frymëmarrjes, hapave, shkallës dhe klikimit të elektrikut: ato janë regjistrime të vërteta.',
   'credits.recordings': 'Regjistrime',
   'credits.recordingBy': '{title} nga {author}',
   'credits.libraries': 'Ndërtuar me',

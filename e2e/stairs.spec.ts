@@ -62,6 +62,20 @@ const seenOf = (page: Page, name: string) =>
     return seen;
   }, name);
 
+interface Step {
+  id: string;
+  own: boolean;
+  volume: number;
+}
+/** Every step, grab and landing this page has played: its player's own, or everybody else's. */
+const steps = (page: Page, own: boolean) =>
+  page.evaluate(
+    async ([file, own]) =>
+      ((await import(file)) as { stepLog: Step[] }).stepLog.filter((s) => s.own === own),
+    ['/src/world/audio/steps.ts', own] as const,
+  );
+const kindsOf = (list: Step[]) => new Set(list.map(({ id }) => id.replace(/-\d+$/, '')));
+
 /** How well a figure moved on somebody's screen, while it was on the stairs. */
 function judge(seen: Seen[]) {
   const { startX, endX } = STAIRWELL;
@@ -166,6 +180,30 @@ test('three players on two floors: stairs, railing and ladder, one on a bad conn
     const [x, y, z] = await a.position();
     expect(y).toBeCloseTo(floorHeight(x, z, 0) + PLAYER_CENTER_Y, 0);
     if (SHOTS) await a.page.screenshot({ path: `${SHOTS}/stairs-fall.jpg`, type: 'jpeg' });
+  });
+
+  await test.step('boots, hands and landings are recordings, also those of the others', async () => {
+    const [own, ofC, heard] = await Promise.all([
+      steps(a.page, true),
+      steps(c.page, true),
+      steps(b.page, false),
+    ]);
+    expect([...kindsOf(own)]).toEqual(
+      expect.arrayContaining(['concrete', 'stairs', 'grate', 'land-floor']),
+    );
+    expect([...kindsOf(ofC)]).toEqual(expect.arrayContaining(['rung', 'grab']));
+    // The hatch at the foot of the ladder is far from B: silent there, but played all the same.
+    expect([...kindsOf(heard)]).toEqual(
+      expect.arrayContaining(['stairs', 'grate', 'rung', 'grab', 'land-floor']),
+    );
+    for (const list of [own, ofC]) {
+      const boots = list.filter(({ id }) => id.startsWith('stairs-'));
+      expect(boots.length).toBeGreaterThan(20);
+      for (const [i, { id }] of boots.entries()) expect(id).not.toBe(boots[i - 1]?.id);
+    }
+    // As many hands as boots on the ladder.
+    const count = (kind: string) => ofC.filter(({ id }) => id.startsWith(`${kind}-`)).length;
+    expect(Math.abs(count('rung') - count('grab'))).toBeLessThanOrEqual(1);
   });
 
   // The server never had to put anybody back, whatever the connection.

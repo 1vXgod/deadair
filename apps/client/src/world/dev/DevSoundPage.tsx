@@ -16,13 +16,22 @@ import { Alert } from '../../components/Feedback';
 import { Icon } from '../../components/Icon';
 import { graph } from '../audio/graph';
 import './dev-sound.css';
-import { reachOf, SoundLab, type LabReading, type Runner, type Source } from './sound-lab';
+import { recordingIds } from '../audio/recordings';
+import type { StepKind } from '../audio/steps';
+import {
+  reachOf,
+  SoundLab,
+  type Gait,
+  type LabReading,
+  type Runner,
+  type Source,
+} from './sound-lab';
 import { DRY, FLOODED, head, SOUND_SCENES, type SoundMoment } from './sound-scenes';
 
 const RECORD_SECONDS = 6;
 const SOURCES: readonly [Source, string][] = [
   ['person', 'Injured worker'],
-  ['steps', 'Footsteps'],
+  ['steps', 'Boots and ladder'],
   ['breath', 'Breathing'],
   ['machine', 'Charging station'],
   ['radio', 'Radio'],
@@ -31,6 +40,26 @@ const RUNNERS: readonly [Runner, string][] = [
   ['me', 'You'],
   ['man', 'A team mate (man)'],
   ['woman', 'A team mate (woman)'],
+];
+const GAITS: readonly [Gait, string][] = [
+  ['walk', 'Walking'],
+  ['run', 'Sprinting'],
+  ['climb', 'Climbing the ladder'],
+  ['land', 'Jumping down: hop, crate, whole floor'],
+];
+/** Where each of them is best heard. */
+const GAIT_SCENE: Partial<Record<Gait, string>> = { climb: 'ladder' };
+/** The recordings of steps, to be played one by one. */
+const KINDS: readonly [StepKind, string][] = [
+  ['stairs', 'Metal stairs: boots'],
+  ['rung', 'Ladder: boots'],
+  ['grab', 'Ladder: hands'],
+  ['creak', 'Ladder: creaks'],
+  ['grate', 'Metal grate: boots'],
+  ['concrete', 'Concrete: boots'],
+  ['water', 'Water: boots'],
+  ['land-metal', 'Landing on metal'],
+  ['land-floor', 'Landing on the floor'],
 ];
 const ROOM_SOUND = { hall: 'large hall', room: 'room', tight: 'small room', flooded: 'flooded' };
 
@@ -66,6 +95,9 @@ export function DevSoundPage() {
   const [source, setSource] = useState<Source>('person');
   const [scene, setScene] = useState<string>('tour');
   const [runner, setRunner] = useState<Runner>('me');
+  const [gait, setGait] = useState<Gait>('walk');
+  /** The single recordings are open, and nothing else plays. */
+  const [single, setSingle] = useState(false);
   const [manual, setManual] = useState(MANUAL);
   const [recording, setRecording] = useState<{ left: number; level: number } | null>(null);
   const [own, setOwn] = useState(false);
@@ -77,7 +109,7 @@ export function DevSoundPage() {
   const began = useRef(0);
   const live = useRef({ scene, manual, source, silent: false });
   useEffect(() => {
-    live.current = { scene, manual, source, silent: recording !== null };
+    live.current = { scene, manual, source, silent: single || recording !== null };
   });
 
   useEffect(() => {
@@ -127,9 +159,15 @@ export function DevSoundPage() {
     setStarted(true);
   }
 
-  function choose(next: { source?: Source; scene?: string; runner?: Runner }) {
+  function choose(next: { source?: Source; scene?: string; runner?: Runner; gait?: Gait }) {
     if (!started) start();
     began.current = 0;
+    setSingle(false);
+    if (next.gait) {
+      setGait(next.gait);
+      lab.gait = next.gait;
+      setScene(GAIT_SCENE[next.gait] ?? (scene === 'ladder' ? 'surfaces' : scene));
+    }
     if (next.source) setSource(next.source);
     if (next.source === 'radio') lab.battery = RADIO.batterySeconds;
     if (next.source === 'breath' || next.runner) lab.sprint(next.runner ?? runner);
@@ -173,7 +211,8 @@ export function DevSoundPage() {
   };
   const current = now ? SOUND_SCENES[now.index] : undefined;
   const radio = source === 'radio';
-  const spoken = radio || source === 'person';
+  const spoken = !single && (radio || source === 'person');
+  const steps = !single && source === 'steps';
   const breath = source === 'breath';
   /** Heard in the player's own head, not somewhere in the building. */
   const placeless = radio || (breath && runner === 'me');
@@ -194,7 +233,7 @@ export function DevSoundPage() {
               <input
                 type="radio"
                 name="source"
-                checked={started && source === id}
+                checked={started && !single && source === id}
                 onChange={() => choose({ source: id })}
                 onClick={() => !started && choose({ source: id })}
                 data-testid={`lab-${id}`}
@@ -202,7 +241,43 @@ export function DevSoundPage() {
               {label}
             </label>
           ))}
+          <label>
+            <input
+              type="radio"
+              name="source"
+              checked={single}
+              onChange={() => {
+                if (!started) start();
+                setSingle(true);
+              }}
+              data-testid="lab-single"
+            />
+            Every step recording, one by one
+          </label>
         </div>
+
+        {steps && (
+          <>
+            <h2>What the boots do</h2>
+            <div className="sl__list" role="radiogroup" aria-label="What the boots do">
+              {GAITS.map(([id, label]) => (
+                <label key={id}>
+                  <input
+                    type="radio"
+                    name="gait"
+                    checked={gait === id}
+                    onChange={() => choose({ gait: id })}
+                    data-testid={`lab-gait-${id}`}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="sl__small">
+              Real recordings, at the pace of the game. The floor under the boots decides which.
+            </p>
+          </>
+        )}
 
         {spoken && (
           <>
@@ -245,7 +320,7 @@ export function DevSoundPage() {
           </>
         )}
 
-        {breath && (
+        {breath && !single && (
           <>
             <h2>Who is out of breath</h2>
             <div className="sl__list" role="radiogroup" aria-label="Who is out of breath">
@@ -269,7 +344,7 @@ export function DevSoundPage() {
           </>
         )}
 
-        {radio && (
+        {radio && !single && (
           <>
             <h2>Battery</h2>
             <label className="sl__range">
@@ -292,7 +367,7 @@ export function DevSoundPage() {
           </>
         )}
 
-        {!placeless && (
+        {!placeless && !single && (
           <>
             <h2>What happens</h2>
             <div className="sl__list" role="radiogroup" aria-label="What happens">
@@ -359,6 +434,14 @@ export function DevSoundPage() {
         <div className="sl__now" data-testid="lab-now">
           {!started ? (
             <strong>Pick a sound on the left to start.</strong>
+          ) : single ? (
+            <>
+              <strong>One by one</strong>{' '}
+              <span>
+                Exactly as recorded. In the game each one is a little higher or lower, louder or
+                softer.
+              </span>
+            </>
           ) : radio ? (
             <>
               <strong>On the radio</strong>{' '}
@@ -389,7 +472,9 @@ export function DevSoundPage() {
             </>
           )}
         </div>
-        {placeless ? (
+        {single ? (
+          <Recordings />
+        ) : placeless ? (
           <div className="sl__battery" aria-hidden="true">
             <Icon name={radio ? 'radio' : 'user'} size={90} />
             <span>
@@ -429,7 +514,7 @@ export function DevSoundPage() {
             </div>
           ))}
         </div>
-        {!placeless && (
+        {!placeless && !single && (
           <dl className="sl__facts" data-testid="lab-facts">
             <Fact
               label="Distance"
@@ -462,6 +547,50 @@ export function DevSoundPage() {
           </dl>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Every step recording with a button. */
+function Recordings() {
+  const [playing, setPlaying] = useState<string | null>(null);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  /** One after another, with a pause between them. */
+  function play(ids: readonly string[]) {
+    window.clearTimeout(timer.current);
+    const [id, ...rest] = ids;
+    setPlaying(id ?? null);
+    if (!id) return;
+    lab.playOne(id);
+    timer.current = window.setTimeout(() => play(rest), 750);
+  }
+
+  return (
+    <div className="sl__clips">
+      {KINDS.map(([kind, label]) => (
+        <section key={kind}>
+          <h2>{label}</h2>
+          <div className="sl__row">
+            <Button size="sm" onClick={() => play(recordingIds(kind))}>
+              Play all
+            </Button>
+            {recordingIds(kind).map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="sl__clip"
+                data-now={playing === id}
+                onClick={() => play([id])}
+                data-testid={`clip-${id}`}
+              >
+                {id}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

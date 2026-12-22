@@ -9,7 +9,6 @@ import { buildHandset } from './facility/radio-models';
 import { buildTorch, buildTorchGlass } from './facility/torch-model';
 import { TorchBeam } from './facility/TorchBeam';
 import type { TorchPose } from './net/live-poses';
-import { RUNG } from './walker';
 
 // A facility worker: hi-vis orange suit, hard hat, respirator, air pack. Faces +z,
 // feet at y = 0, 1.8 m tall. Eight limbs move; everything else is one mesh per surface.
@@ -82,6 +81,8 @@ export interface WorkerPose {
   /** Metres per second, measured: along the floor, or up and down the ladder. */
   speed: number;
   state: MovementState;
+  /** Steps taken so far (Feet.taken): a boot lands at every whole number. */
+  steps: number;
 }
 
 export function Worker({
@@ -108,13 +109,12 @@ export function Worker({
   const elbows = useRef<(Group | null)[]>([]);
   const legs = useRef<(Group | null)[]>([]);
   const knees = useRef<(Group | null)[]>([]);
-  const phase = useRef(0);
   const effort = useRef(0);
   const build = useMemo(() => helmetBuilder(color), [color]);
 
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.1);
-    const { speed, state: movement } = pose.current;
+    const { speed, state: movement, steps } = pose.current;
     const airborne = movement === 'jump' || movement === 'fall';
     const climbing = movement === 'climb';
     effort.current = MathUtils.damp(
@@ -124,10 +124,8 @@ export function Worker({
       delta,
     );
     const e = effort.current;
-    // On the ladder one hand and one foot move per rung.
-    if (climbing) phase.current += (delta * speed * Math.PI) / RUNG;
-    else phase.current += delta * (speed > 0.2 ? 3.4 + speed * 1.55 : 0);
-    const p = phase.current;
+    // One leg is furthest forward, or highest on the ladder, exactly when its step is heard.
+    const p = (steps + 0.5) * Math.PI;
     const t = state.clock.elapsedTime;
     const swing = Math.min(1, e * 1.7) * 0.72;
     if (hips.current) {
@@ -163,10 +161,11 @@ export function Worker({
       const elbow = elbows.current[i];
       if (!arm || !elbow) continue;
       if (climbing) {
-        // The hand on the other side of the foot that steps up.
-        arm.rotation.x = -2.35 + s * 0.4;
+        // The hands take hold halfway between two boots.
+        const h = Math.cos(p + (side > 0 ? Math.PI : 0));
+        arm.rotation.x = -2.35 + h * 0.4;
         arm.rotation.z = -side * 0.1;
-        elbow.rotation.x = -0.55 - s * 0.35;
+        elbow.rotation.x = -0.55 - h * 0.35;
       } else if (carrying) {
         arm.rotation.x = -0.72 + s * 0.04;
         arm.rotation.z = -side * 0.12;

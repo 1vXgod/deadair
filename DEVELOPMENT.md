@@ -39,7 +39,7 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 - **The switch sequence is secret.** It is sent only to the player holding the sheet and is never
   part of the synced state.
 - **Everything visible and audible is made in code**: textures, models and sound. The exceptions are
-  the breathing and the click of the flashlight: real CC0 recordings in
+  the breathing, all steps, the ladder and the click of the flashlight: real CC0 recordings in
   `apps/client/src/world/audio/recordings`, listed in [CREDITS.md](CREDITS.md). A file put into that
   folder is picked up by its name. Announcements use the browser's speech voices, always with captions.
 - **A fixed number of real lights** moves to the nearest fixtures, which keeps the frame cost steady.
@@ -62,6 +62,10 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
   tells `Torches` where the light goes.
 - **Dark, but never black.** In a blackout only lamps with `backup` (`facility/fixtures.ts`) go on
   glowing. A test makes sure that every room has one.
+- **Steps** (`audio/steps.ts`): one `Feet` per player counts what was really covered. A boot lands at every
+  whole number, on the ladder a hand halfway between, and `Worker.tsx` draws the legs and arms from the same
+  count. `StepPicker` never repeats the last three recordings; the numbers are `STEPS` in `balance.ts`.
+  `stepLog` keeps what was played. `/dev/sound` plays every recording one by one.
 - **Breathing** (`audio/breath.ts`) picks single breaths by how hard somebody breathes. `breathLog` keeps
   what was played, for the tests.
 - **Stamina** has one set of rules (`packages/shared/src/game/stamina.ts`). The client steers its own

@@ -55,8 +55,6 @@ const HOLD_Z = LADDER_WELL.minZ + 0.13 + PLAYER_RADIUS + 0.06;
 const HOLD_X = (LADDER_WELL.minX + LADDER_WELL.maxX) / 2;
 /** After letting go, this long (seconds) until the hands catch the ladder again. */
 const LET_GO = 0.7;
-/** Metres between two rungs that can be heard. */
-export const RUNG = 0.4;
 
 export interface WalkInput {
   /** 1 forward, -1 back. */
@@ -143,8 +141,8 @@ export class Walker {
   landed = 0;
   /** That landing hurt. */
   hurt = false;
-  /** Climbed past a rung. */
-  rung = false;
+  /** Metres up or down the ladder in this frame. */
+  climbed = 0;
   /** Wanted to use the ladder with full hands. */
   handsFull = false;
 
@@ -156,7 +154,6 @@ export class Walker {
   /** Seconds of limping left. */
   private limp = 0;
   private catches = 0;
-  private climbed = 0;
 
   constructor(
     private readonly controller: Controller,
@@ -186,8 +183,8 @@ export class Walker {
   step(rawDelta: number, at: Point3, input: WalkInput, body: WalkerBody): Point3 {
     const delta = Math.min(rawDelta, LONGEST_FRAME);
     const { depth } = body;
-    this.jumped = this.hurt = this.rung = this.handsFull = false;
-    this.landed = 0;
+    this.jumped = this.hurt = this.handsFull = false;
+    this.landed = this.climbed = 0;
     this.limp = Math.max(0, this.limp - delta);
     this.catches = Math.max(0, this.catches - delta);
     const wasFloating = this.floating;
@@ -340,11 +337,7 @@ export class Walker {
     const moved = this.controller.computedMovement();
     const next = { x: at.x + moved.x, y: at.y + moved.y, z: at.z + moved.z };
     this.speed = 0;
-    this.climbed += Math.abs(moved.y);
-    if (this.climbed > RUNG) {
-      this.climbed -= RUNG;
-      this.rung = true;
-    }
+    this.climbed = Math.abs(moved.y);
     const height = next.y - PLAYER_CENTER_Y;
     this.peak = height;
     this.fallSpeed = 0;

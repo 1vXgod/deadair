@@ -23,7 +23,7 @@ const CREW: [x: number, z: number, turn: number][] = [
 ];
 
 function Crew() {
-  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
+  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle', steps: 0 });
   return (
     <>
       {CREW.map(([x, z, turn], i) => (

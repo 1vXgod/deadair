@@ -1,5 +1,7 @@
 import {
   EYE_OFFSET,
+  FALL,
+  GRAVITY,
   PLAYER_CENTER_Y as CENTER_Y,
   PLAYER_HALF_HEIGHT as HALF_HEIGHT,
   PLAYER_RADIUS as RADIUS,
@@ -18,8 +20,7 @@ import {
 import { useEffect, useRef, type RefObject } from 'react';
 import { MathUtils } from 'three';
 import { Breathing } from './audio/breath';
-import { audio } from './audio/engine';
-import { STEP_VOLUME, stepSurface, STRIDE, waterDepth } from './audio/steps';
+import { Feet, waterDepth } from './audio/steps';
 import { Eyes } from './eyes';
 import { activeIncident, useGameStore } from './game-store';
 import { roomConnection } from './net/room-store';
@@ -86,7 +87,7 @@ export function Player({
   const controller = useRef<ReturnType<typeof createController> | null>(null);
   const walker = useRef<Walker | null>(null);
   const eyes = useRef(new Eyes());
-  const stride = useRef(0);
+  const feet = useRef(new Feet(true));
   const breathing = useRef(new Breathing());
   const bobAmount = useRef(0);
   const dip = useRef(0);
@@ -183,15 +184,15 @@ export function Player({
     );
 
     // Footsteps follow the distance actually covered, so walls and water count.
-    if (walk.jumped) audio.footstep(at, stepSurface(at), 0.7);
-    if (walk.rung) audio.rung(next);
-    if (walk.landed > 0) {
-      dip.current = Math.min(0.16, walk.landed * 0.018);
-      audio.footstep(next, stepSurface(next), 1);
+    if (walk.jumped) feet.current.takeOff(at);
+    if (walk.climbed > 0) feet.current.climb(next, walk.climbed);
+    if (walk.landed > 0) dip.current = Math.min(0.16, walk.landed * 0.018);
+    if (walk.landed > 0 || walk.hurt) {
+      const metres = walk.hurt ? FALL.hurtMetres : walk.landed ** 2 / (2 * GRAVITY);
+      feet.current.land(next, metres);
     }
     if (walk.hurt) {
       dip.current = 0.42;
-      audio.hardLanding(next);
       tell('fall.hurt');
     }
     const now = performance.now();
@@ -200,12 +201,7 @@ export function Player({
       tell('ladder.fullHands');
     }
     if (walk.grounded && walk.speed > 0.6) {
-      const before = Math.floor(stride.current);
-      const gait = walk.sprinting ? 'run' : 'walk';
-      stride.current += (walk.speed * delta) / STRIDE[gait];
-      if (Math.floor(stride.current) !== before) {
-        audio.footstep(next, stepSurface(next), STEP_VOLUME[gait]);
-      }
+      feet.current.walk(next, walk.speed * delta, walk.sprinting ? 'run' : 'walk');
     }
 
     if (cinematic) return;
@@ -215,7 +211,7 @@ export function Player({
     const wantedBob = walk.grounded ? Math.min(1, walk.speed / SPRINT_SPEED) * calm : 0;
     bobAmount.current = MathUtils.damp(bobAmount.current, wantedBob, 8, delta);
     dip.current = MathUtils.damp(dip.current, 0, walk.limping ? 5 : 9, delta);
-    const phase = stride.current * Math.PI;
+    const phase = feet.current.taken * Math.PI;
     const time = state.clock.elapsedTime;
     const shake =
       calm * (activeIncident('tremor') ? 0.022 : 0) +

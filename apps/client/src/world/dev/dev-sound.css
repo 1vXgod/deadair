@@ -206,3 +206,24 @@
 .sl__battery [data-low='true'] {
   background: var(--coral);
 }
+.sl__clips {
+  overflow-y: auto;
+}
+.sl__clips section {
+  margin-bottom: 18px;
+}
+.sl__clips h2 {
+  margin: 0 0 8px;
+}
+.sl__clip {
+  padding: 7px 12px;
+  border: 1px solid var(--ink-600, #3a4048);
+  color: var(--paper);
+  background: var(--ink-800);
+  cursor: pointer;
+}
+.sl__clip:hover,
+.sl__clip[data-now='true'] {
+  border-color: var(--gold);
+  background: var(--ink-700);
+}

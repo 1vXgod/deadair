@@ -290,6 +290,32 @@ export const BREATH = {
   underRadio: 0.35,
 } as const;
 
+/** Boots, and hands on the ladder: recordings, softer when walking and heavier when running. */
+export const STEPS = {
+  /** Metres between two steps. */
+  strideMetres: { walk: 1.05, run: 1.45 },
+  /** Metres a climber gets higher with every boot, two rungs of the ladder; a hand follows halfway. */
+  climbMetres: 0.6,
+  /** Volume in decibels, and how bright it sounds (low-pass, Hz). */
+  walk: { decibels: -15, cutoff: 3_600 },
+  run: { decibels: -9, cutoff: 9_500 },
+  takeOff: { decibels: -18, cutoff: 3_000 },
+  boot: { decibels: -14, cutoff: 6_500 },
+  hand: { decibels: -15, cutoff: 7_500 },
+  creak: { decibels: -22, cutoff: 2_400 },
+  /** Coming down: from a small hop to a fall that hurts. */
+  land: { decibels: [-11, -2], cutoff: [5_000, 11_000] },
+  /** Now and then the ladder creaks: with one boot in so many. */
+  creakOneIn: 9,
+  /** No two are alike: up to this much higher or lower, louder or softer. */
+  varyPitch: 0.05,
+  varyDecibels: 2,
+  /** The last few recordings are not used again, as long as there are others. */
+  remember: 3,
+  /** While somebody talks on the radio they drop to this. */
+  underRadio: 0.5,
+} as const;
+
 /**
  * How loud players talk compared with how they usually talk: decibels, and the same as a number
  * from 0 to 1. Only this number is sent besides the voice itself.

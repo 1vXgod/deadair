@@ -1,6 +1,8 @@
 import {
   EYE_OFFSET,
   floorHeight,
+  LADDER_WELL,
+  LOWER_FLOOR,
   lowestFloor,
   PLAYER_CENTER_Y,
   STAIRWELL,
@@ -96,6 +98,14 @@ const FLIGHTS: readonly (readonly [number, number, number])[] = [
   [33.6, -3.5, UPPER_FLOOR],
 ];
 
+/** One place of every surface: x, z, height, flooded. */
+const GROUNDS = [
+  [5, 4, 0, false],
+  [20.2, 2, UPPER_FLOOR, false],
+  [43, -6, STAIRWELL.landing, false],
+  [0, 28, LOWER_FLOOR, true],
+] as const;
+
 /** The tour, in order. Everything happens in the real facility. */
 export const SOUND_SCENES: readonly SoundScene[] = [
   {
@@ -189,5 +199,30 @@ export const SOUND_SCENES: readonly SoundScene[] = [
     seconds: 28,
     at: (t) =>
       moment(head(44, STAIRWELL.middleZ, STAIRWELL.landing), WEST, along(FLIGHTS, swing(t, 28))),
+  },
+  {
+    id: 'ladder',
+    title: 'Up and down the ladder',
+    expect: 'You stand at the foot of it. Up to the hatch above you, then down again.',
+    seconds: 16,
+    at: (t) => {
+      const x = (LADDER_WELL.minX + LADDER_WELL.maxX) / 2;
+      const y = LOWER_FLOOR + HEAD + (UPPER_FLOOR - LOWER_FLOOR) * swing(t, 16);
+      return moment(head(x, LADDER_WELL.maxZ - 0.2, LOWER_FLOOR), NORTH, {
+        x,
+        y,
+        z: LADDER_WELL.minZ + 0.5,
+      });
+    },
+  },
+  {
+    id: 'surfaces',
+    title: 'Concrete, grate, stairs, water',
+    expect: 'Two metres in front of you, 5 seconds on each.',
+    seconds: 20,
+    at: (t) => {
+      const [x, z, feet, wet] = GROUNDS[Math.min(3, Math.floor(t / 5))]!;
+      return moment(head(x, z + 2, feet), NORTH, head(x, z, feet), { waterY: wet ? FLOODED : DRY });
+    },
   },
 ];

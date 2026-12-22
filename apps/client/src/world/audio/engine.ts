@@ -1,16 +1,14 @@
 import { roomAt, ROOMS, SOUND, type Point3, type Reach } from '@deadair/shared';
 import { BOUNCES } from '../falling';
 import { glide, graph, SpatialEmitter } from './graph';
-import { anyRecording, loadRecordings } from './recordings';
+import { anyRecording, loadRecordings, recording } from './recordings';
 
 /**
- * Every sound effect of the game except breathing (breath.ts): looping machines that the scene
+ * Every sound effect of the game except breathing (breath.ts) and steps (steps.ts): looping machines that the scene
  * steers every frame, and one-shot effects. They are synthesised here with Web Audio, apart from
  * the few recordings. Everything with a place plays through a SpatialEmitter, so walls, doors and
  * rooms treat a footstep the same way as a generator.
  */
-
-export type StepSurface = 'concrete' | 'metal' | 'water';
 
 type MachineName = 'air' | 'hum' | 'generator' | 'pump' | 'water' | 'steam';
 /** One for every charging station a level can have. */
@@ -404,23 +402,6 @@ class AudioEngine {
     this.tone(at, 623, 0.62, volume * 0.45, 'square', 0.86);
   }
 
-  /** `at` is the middle of whoever is walking. */
-  footstep(at: Point3, surface: StepSurface, volume: number) {
-    const reach = surface === 'metal' ? SOUND.metalSteps : SOUND.footsteps;
-    const p = { x: at.x, y: at.y - 0.8, z: at.z, reach };
-    const v = volume * (0.8 + Math.random() * 0.4);
-    if (surface === 'water') {
-      this.burst(p, 'bandpass', 700 + Math.random() * 500, 0.26, v * 0.5, { slide: 0.5 });
-      this.burst(p, 'highpass', 2400, 0.18, v * 0.12, { delay: 0.03 });
-    } else if (surface === 'metal') {
-      this.burst(p, 'bandpass', 900 + Math.random() * 300, 0.09, v * 0.55, { q: 2 });
-      this.clang(p, 205 + Math.random() * 45, v * 0.16);
-    } else {
-      this.burst(p, 'lowpass', 520 + Math.random() * 240, 0.085, v * 0.55);
-      this.burst(p, 'bandpass', 1900, 0.035, v * 0.09, { q: 1.5 });
-    }
-  }
-
   /** Struck metal: overtones that don't fit together, the high ones gone first. */
   private clang(at: Spot | null, frequency: number, volume: number, seconds = 0.3) {
     for (const [ratio, level, length] of [
@@ -433,20 +414,19 @@ class AudioEngine {
     }
   }
 
-  /** A hand and a boot on the next rung of the ladder. `at` is the middle of the body. */
-  rung(at: Point3) {
-    const p = { x: at.x, y: at.y - 0.6, z: at.z, reach: SOUND.metalSteps };
-    const v = 0.8 + Math.random() * 0.4;
-    this.burst(p, 'bandpass', 1_300 + Math.random() * 400, 0.05, v * 0.2, { q: 2 });
-    this.clang(p, 330 + Math.random() * 60, v * 0.05, 0.22);
-  }
-
-  /** Someone came down from a floor above: a heavy thump. `at` is the middle of the body. */
-  hardLanding(at: Point3) {
-    const p = { x: at.x, y: at.y - 0.8, z: at.z, reach: SOUND.crash };
-    this.thud(p, 82, 0.9);
-    this.burst(p, 'lowpass', 900, 0.22, 0.5, { slide: 0.4 });
-    this.burst(p, 'bandpass', 1_700, 0.3, 0.1, { delay: 0.05, attack: 0.04, slide: 0.6 });
+  /** One certain recording, at a place or right in front of the player. */
+  recorded(at: Spot | null, sound: { id: string; rate: number; volume: number; cutoff: number }) {
+    const buffer = recording(sound.id);
+    const out = buffer && this.output(at, buffer.duration / sound.rate);
+    if (!out || !this.context) return;
+    const source = new AudioBufferSourceNode(this.context, { buffer, playbackRate: sound.rate });
+    source
+      .connect(
+        new BiquadFilterNode(this.context, { type: 'lowpass', frequency: sound.cutoff, Q: 0 }),
+      )
+      .connect(new GainNode(this.context, { gain: sound.volume }))
+      .connect(out);
+    source.start();
   }
 
   /** The button of a flashlight: ours, or the one of a team mate standing at `at`. */

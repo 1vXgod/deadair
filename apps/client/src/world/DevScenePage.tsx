@@ -1,4 +1,4 @@
-import { GRAPHICS_QUALITIES, type GraphicsQuality } from '@deadair/shared';
+import { GRAPHICS_QUALITIES, STEPS, type GraphicsQuality } from '@deadair/shared';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { Suspense, use, useEffect, useMemo, useRef } from 'react';
@@ -29,14 +29,17 @@ interface Mate {
 const useMate = create<{ mate: Mate | null }>(() => ({ mate: null }));
 
 function DevMate({ position, yaw, speed, torch, carrying }: Mate) {
-  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
+  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle', steps: 0 });
   const beam = useRef<TorchPose>({ glow: 0, position: new Vector3(), direction: new Vector3() });
   useEffect(() => {
-    pose.current = { speed, state: speed > 5 ? 'run' : speed > 0 ? 'walk' : 'idle' };
+    pose.current = { speed, state: speed > 5 ? 'run' : speed > 0 ? 'walk' : 'idle', steps: 0 };
     beam.current.glow = torch ? 1 : 0;
     livePoses.torches.set('mate', beam.current);
     return () => void livePoses.torches.delete('mate');
   }, [speed, torch]);
+  useFrame((_, delta) => {
+    pose.current.steps += (speed * delta) / STEPS.strideMetres[speed > 5 ? 'run' : 'walk'];
+  });
   return (
     <group position={position} rotation={[0, yaw, 0]}>
       <Worker

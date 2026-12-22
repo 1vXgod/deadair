@@ -32,6 +32,17 @@ const RECORDINGS: [title: string, author: string, url: string][] = [
   ['Male_Slow_Breathing_01', 'Artmasterrich', 'https://freesound.org/s/345459/'],
   ['female deep breathing', 'Walter_Odington', 'https://freesound.org/s/18631/'],
   ['Flashlight clicking', 'Marissrar', 'https://freesound.org/s/366897/'],
+  ['running on metal', 'laurenmartin236', 'https://freesound.org/s/219303/'],
+  ['Walking on Metal 1', 'hello_flowers', 'https://freesound.org/s/39473/'],
+  ['paving_17c_boots_run', 'sturmankin', 'https://freesound.org/s/273116/'],
+  ['paving_18c_trekkingboots_run', 'sturmankin', 'https://freesound.org/s/273117/'],
+  ['running through a puddle', 'hintringer', 'https://freesound.org/s/249930/'],
+  ['VSH, metal pipe (12)', 'newagesoup', 'https://freesound.org/s/369088/'],
+  ['Knocking on metal door', 'dauser', 'https://freesound.org/s/254981/'],
+  ['cemeterygate3', 'celadon_noise', 'https://freesound.org/s/399453/'],
+  ['Body fall 01–04', 'Adam_N', 'https://freesound.org/s/346695/'],
+  ['Thump', 'Macif', 'https://freesound.org/s/207824/'],
+  ['Two thumps', 'Mafon2', 'https://freesound.org/s/203086/'],
   ['FSD50K', 'Fonseca, Favory, Pons, Font, Serra', 'https://zenodo.org/records/4060432'],
 ];
 
