@@ -4,10 +4,9 @@
  */
 import { LOWER_FLOOR, PLAYER_CENTER_Y, UPPER_FLOOR } from '@deadair/shared';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { createTrack, type MovementTrack } from '../src/realtime/movement.js';
-import { type Bot, leaveAll, start, team } from './game-bot.js';
+import { type Bot, leaveAll, place, start, team } from './game-bot.js';
 import { createTestContext, type TestContext } from './helpers.js';
-import { listen, playerOf, q, serverRoom, waitFor } from './rooms-helpers.js';
+import { listen, playerOf, q, waitFor } from './rooms-helpers.js';
 
 let ctx: TestContext;
 let endpoint: string;
@@ -34,21 +33,12 @@ function badConnection(seed: number) {
 it('stairs, railing, ladder and hatch work for four players on a bad connection', async () => {
   const { room, bots } = await team(ctx, endpoint, 4);
   await start(bots);
-  const server = serverRoom(room.id);
-  const members = (server as unknown as { members: Map<string, { track: MovementTrack }> }).members;
   const [up, down, jumper, climber] = bots as [Bot, Bot, Bot, Bot];
-  /** Starts them closer: the way from the lift hall is long. */
-  const place = (bot: Bot, x: number, feet: number, z: number) => {
-    const position = { x, y: feet + PLAYER_CENTER_Y, z };
-    members.get(bot.id)!.track = createTrack(position, Date.now());
-    const player = server.state.players.get(bot.id)!;
-    [player.x, player.y, player.z] = [q(x), q(position.y), q(z)];
-    bot.position = { ...position };
-  };
-  place(up, 30, 0, -1);
-  place(down, 33.6, UPPER_FLOOR, -6.5);
-  place(jumper, 31, 0, 1);
-  place(climber, 28, UPPER_FLOOR, 6.5);
+  // Closer than the start: the way from the lift hall is long.
+  place(room.id, up, 30, 0, -1);
+  place(room.id, down, 33.6, UPPER_FLOOR, -6.5);
+  place(room.id, jumper, 31, 0, 1);
+  place(room.id, climber, 28, UPPER_FLOOR, 6.5);
   for (const [i, bot] of bots.entries()) bot.lag = badConnection(i + 1);
 
   const stairsUp: [number, number][] = [

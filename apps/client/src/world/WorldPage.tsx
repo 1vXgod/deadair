@@ -19,12 +19,15 @@ import { LOBBY_SHOTS } from './shots';
 import { PostFX } from './effects/PostFX';
 import { loadDisplayFont } from './facility/paint';
 import { Facility } from './facility/Facility';
-import { useGameStore } from './game-store';
+import { useGameStore, worldFx } from './game-store';
 import { useTargetStore } from './hand-stores';
-import { CarriedFuse, Interactor, RaisedRadio, Torches } from './Hands';
+import { CarriedThings, Interactor, RaisedRadio, Torches } from './Hands';
+import { ComputerScreen } from './hud/ComputerScreen';
 import { DocumentOverlay } from './hud/DocumentOverlay';
-import { Captions, GameHud } from './hud/GameHud';
+import { Captions, GameHud, Subtitles } from './hud/GameHud';
+import { KeypadPanel } from './hud/KeypadPanel';
 import { PlayerVolumes } from './hud/PlayerVolume';
+import { RelayPanel } from './hud/RelayPanel';
 import { ResultsScreen } from './hud/ResultsScreen';
 import { ChatBox, ConnectionBanner, PlayerList, VoiceControls } from './hud/RoomHud';
 import { RoomLobby } from './hud/RoomLobby';
@@ -40,7 +43,7 @@ import { NetworkSync, OwnWorker, RemotePlayers } from './RemotePlayers';
 import { GAME_FOV, RENDERER } from './renderer';
 import { myStamina } from './stamina';
 
-/** `ui`: the pointer was released on purpose for the player list or a result. */
+/** `ui`: the pointer was released on purpose for the player list, a panel or a result. */
 type Mode = 'intro' | 'playing' | 'paused' | 'ui';
 
 const fontReady = loadDisplayFont();
@@ -107,6 +110,12 @@ function Round({ code }: { code: string }) {
   const snapshot = useRef(createPlayerSnapshot());
   const netStatus = useRoomStore((s) => s.status);
   const phase = useGameStore((s) => s.view.phase);
+  const practice = useGameStore((s) => s.view.practice);
+  const amHost = useRoomStore((s) =>
+    s.players.some((p) => p.sessionId === s.sessionId && p.isHost),
+  );
+  const panel = useGameStore((s) => s.panel);
+  const atComputer = useGameStore((s) => s.screen !== null);
   const [showPlayers, setShowPlayers] = useState(false);
   /** Set right before we release the pointer ourselves, so it doesn't open the pause menu. */
   const releasing = useRef(false);
@@ -114,7 +123,9 @@ function Round({ code }: { code: string }) {
   const joined =
     netStatus === 'connected' || netStatus === 'reconnected' || netStatus === 'reconnecting';
   const inRound = joined && phase === 'playing';
-  const active = mode === 'playing' && inRound;
+  /** At the relay board, the code lock or the computer: the mouse is free, the round goes on. */
+  const working = inRound && (panel !== null || atComputer);
+  const active = mode === 'playing' && inRound && !working;
   const keys = usePressedKeys(active);
 
   // Join (or restore after a reload) the room in the URL; leave when the page closes.
@@ -150,8 +161,8 @@ function Round({ code }: { code: string }) {
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
-  const openPlayers = useCallback(() => {
-    setShowPlayers(true);
+  /** Gives the mouse back without opening the pause menu. */
+  const releaseMouse = useCallback(() => {
     if (document.pointerLockElement) {
       releasing.current = true;
       document.exitPointerLock();
@@ -159,6 +170,10 @@ function Round({ code }: { code: string }) {
       setMode('ui');
     }
   }, []);
+  const openPlayers = useCallback(() => {
+    setShowPlayers(true);
+    releaseMouse();
+  }, [releaseMouse]);
 
   const requestLock = useCallback(() => {
     const canvas = canvasRef.current;
@@ -225,6 +240,9 @@ function Round({ code }: { code: string }) {
       look: (yaw: number, pitch: number) => Object.assign(snapshot.current, { yaw, pitch }),
       view: () => useGameStore.getState().view,
       document: () => useGameStore.getState().document,
+      screen: () => useGameStore.getState().screen,
+      speech: () => useGameStore.getState().speech,
+      gauge: () => worldFx.gauge,
       stamina: () => ({ ...myStamina }),
       flashlight: () => useTorchStore.getState(),
       target: () => useTargetStore.getState().target?.id ?? null,
@@ -242,6 +260,22 @@ function Round({ code }: { code: string }) {
     if (useGameStore.getState().view.phase === 'playing') requestLock();
   }, [requestLock]);
 
+  // Something to work on opened in front of the player, or closed again, by them or by the server.
+  useEffect(() => {
+    if (!working) return;
+    if (document.pointerLockElement) {
+      releasing.current = true;
+      document.exitPointerLock();
+    }
+    return () => {
+      if (useGameStore.getState().view.phase === 'playing') requestLock();
+    };
+  }, [working, requestLock]);
+  const stopWorking = useCallback(() => {
+    if (useGameStore.getState().screen) roomConnection.useComputer({ action: 'leave' });
+    useGameStore.setState({ panel: null });
+  }, []);
+
   // Tab = player list, R = radio. V talks only outside a round.
   useEffect(() => {
     const typing = () => {
@@ -253,15 +287,16 @@ function Round({ code }: { code: string }) {
         voice.setPushToTalk(true);
         return;
       }
-      if (event.code === 'KeyR' && !event.repeat && active) {
+      if (event.code === 'KeyR' && !event.repeat && (active || working)) {
         if (!voice.setRadioKey(true)) audio.radioRefused();
         return;
       }
-      if (event.code === 'Tab' && (active || (mode === 'ui' && showPlayers))) {
+      const listed = mode === 'ui' && showPlayers;
+      if (event.code === 'Tab' && (active || listed)) {
         event.preventDefault();
         if (showPlayers) closePlayers();
         else openPlayers();
-      }
+      } else if (event.code === 'Escape' && listed) closePlayers();
     };
     const up = (event: globalThis.KeyboardEvent) => {
       if (event.code === 'KeyV') voice.setPushToTalk(false);
@@ -279,13 +314,16 @@ function Round({ code }: { code: string }) {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [active, mode, phase, showPlayers, openPlayers, closePlayers]);
+  }, [active, working, mode, phase, showPlayers, openPlayers, closePlayers]);
 
-  const start = useCallback(() => {
-    // Inside the click: the host goes straight in, without a second click.
-    requestLock();
-    roomConnection.startRound();
-  }, [requestLock]);
+  const start = useCallback(
+    (alone = false) => {
+      // Inside the click: the host goes straight in, without a second click.
+      requestLock();
+      roomConnection.startRound(alone);
+    },
+    [requestLock],
+  );
   const leave = useCallback(() => void navigate('/'), [navigate]);
 
   if (!supported) {
@@ -351,7 +389,7 @@ function Round({ code }: { code: string }) {
           <NetworkSync snapshot={snapshot} />
           <RemotePlayers motionReduced={settings.motionReduced} />
           <Interactor active={active} snapshot={snapshot} />
-          <CarriedFuse />
+          <CarriedThings />
           <RaisedRadio />
           <Torches mates={preset.mateTorches} calm={settings.motionReduced} />
           <FacilitySound />
@@ -370,20 +408,30 @@ function Round({ code }: { code: string }) {
       )}
 
       {ready && joined && phase === 'lobby' && (
-        <RoomLobby code={code} openMic={settings.voiceOpenMic} onStart={start} onLeave={leave} />
+        <RoomLobby
+          code={code}
+          openMic={settings.voiceOpenMic}
+          onStart={() => start()}
+          onPractice={() => start(true)}
+          onLeave={leave}
+        />
       )}
       {inRound && (
         <>
-          <GameHud playing={active} />
+          <GameHud playing={active} atComputer={atComputer && mode !== 'paused'} />
           <Captions />
+          <Subtitles />
           <DocumentOverlay enabled={active} />
+          {mode !== 'paused' && panel === 'relays' && <RelayPanel onClose={stopWorking} />}
+          {mode !== 'paused' && panel === 'keypad' && <KeypadPanel onClose={stopWorking} />}
+          {mode !== 'paused' && atComputer && <ComputerScreen onClose={stopWorking} />}
         </>
       )}
       {finished && (
         <ResultsScreen
           code={code}
           openMic={settings.voiceOpenMic}
-          onAgain={start}
+          onAgain={() => start(practice)}
           onLeave={leave}
         />
       )}
@@ -396,8 +444,8 @@ function Round({ code }: { code: string }) {
         </>
       )}
 
-      {ready && inRound && (mode === 'intro' || (mode === 'ui' && !showPlayers)) && (
-        <div className="world__overlay">
+      {ready && inRound && (mode === 'intro' || (mode === 'ui' && !showPlayers && !working)) && (
+        <div className="world__overlay world__overlay--late">
           <div className="world__card">
             <Button variant="primary" size="lg" onClick={requestLock} data-testid="click-to-play">
               <Icon name="play" />
@@ -438,6 +486,15 @@ function Round({ code }: { code: string }) {
                   <Icon name="cog" />
                   {t('world.settings')}
                 </Button>
+                {practice && amHost && (
+                  <Button
+                    block
+                    onClick={() => roomConnection.returnToLobby()}
+                    data-testid="end-practice"
+                  >
+                    {t('world.endPractice')}
+                  </Button>
+                )}
                 <Button variant="ghost" block onClick={leave} data-testid="leave-round">
                   <Icon name="arrowLeft" />
                   {t('world.exit')}

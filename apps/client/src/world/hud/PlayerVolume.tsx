@@ -1,3 +1,4 @@
+import { isBot } from '@deadair/shared';
 import { useT } from '../../i18n';
 import { PLAYER_VOLUME_MAX, useVoicePrefs, voicePrefs } from '../../stores/voice-prefs';
 import { useRoomStore, type PlayerView } from '../net/room-store';
@@ -27,7 +28,7 @@ export function PlayerVolumes() {
   const t = useT();
   const players = useRoomStore((s) => s.players);
   const me = useRoomStore((s) => s.sessionId);
-  const others = players.filter((p) => p.sessionId !== me);
+  const others = players.filter((p) => p.sessionId !== me && !isBot(p.userId));
   if (others.length === 0) return null;
   return (
     <div className="voice-settings__players" data-testid="player-volumes">

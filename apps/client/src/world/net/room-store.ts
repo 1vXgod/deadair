@@ -1,5 +1,6 @@
 import { Client, type Room } from '@colyseus/sdk';
 import {
+  COMPUTER_STATUSES,
   DEVICES,
   DOOR_FIELDS,
   DOOR_IDS,
@@ -13,6 +14,7 @@ import {
   GENERATOR_STATUSES,
   LOSS_REASONS,
   LOUDNESS_STEPS,
+  MEDKIT_STATUSES,
   PUMP_STATUSES,
   dequantizePosition,
   dequantizeYaw,
@@ -21,13 +23,23 @@ import {
   ROOM_CLOSE_CODES,
   ROOM_EVENTS,
   ROOM_MESSAGES,
-  type Announcement,
+  WORKER_STATUSES,
+  WORKER_TOPICS,
+  type AnnouncePayload,
+  type BotOrder,
   type ChatEntry,
+  type ComputerAction,
   type Device,
   type DoorId,
   type GameView,
+  type HoldId,
   type InteractableId,
   type Notice,
+  type PanelId,
+  type RoundSetup,
+  type ScreenPayload,
+  type Speech,
+  type WorkerAction,
   type WorldEffect,
   type JoinRoomResponse,
   type MovementState,
@@ -36,7 +48,7 @@ import {
 } from '@deadair/shared';
 import { create } from 'zustand';
 import { api, isApiError, realtimeEndpoint, type ClientErrorCode } from '../../lib/api';
-import { gameSignals, resetGameStore, useGameStore, worldFx } from '../game-store';
+import { applyEffect, resetGameStore, showMessage, useGameStore, worldFx } from '../game-store';
 import { SnapshotBuffer, type Pose } from './interpolation';
 import { liveBodies } from './live-poses';
 import { parseNetSim, SlowLine } from './netsim';
@@ -122,6 +134,11 @@ interface PlayerSchema extends Omit<PlayerView, 'sessionId'> {
 /** Mirror of the server's GameState: enumerations as indexes, positions in centimetres. */
 interface GameSchema extends Record<(typeof DOOR_FIELDS)[DoorId], number> {
   phase: number;
+  practice: boolean;
+  minPlayers: number;
+  botsAllowed: boolean;
+  /** JSON of the RoundSetup, or ''. */
+  setup: string;
   round: number;
   roundSeconds: number;
   timeLeft: number;
@@ -134,9 +151,30 @@ interface GameSchema extends Record<(typeof DOOR_FIELDS)[DoorId], number> {
   documentSpot: number;
   generator: number;
   generatorProgress: number;
+  fuel: number;
+  cooling: boolean;
+  powerCut: boolean;
   pump: number;
   valveEngaged: boolean;
   panelEngaged: boolean;
+  /** Percent. */
+  pumpProgress: number;
+  solo: boolean;
+  relays: boolean;
+  relaysLocked: boolean;
+  computer: number;
+  worker: number;
+  /** Percent. */
+  workerLife: number;
+  workerAsked: boolean;
+  workerShaft: boolean;
+  /** Index plus one; 0 is none. */
+  workerTopic: number;
+  medkit: number;
+  medkitHolder: string;
+  medkitX: number;
+  medkitY: number;
+  medkitZ: number;
   exit: number;
   radioSpeaker: string;
   stations: Iterable<{ spot: number; user: string; device: number }>;
@@ -214,6 +252,7 @@ class RoomConnection {
   private readonly downstream = new SlowLine(this.netsim);
   /** Server position the local player must move to (spawn, restore or correction). */
   pendingTeleport: { x: number; y: number; z: number } | null = null;
+  private leftComputer = false;
   /** Moves the server refused (for the browser tests: a fair player has none). */
   readonly rejectedMoves: string[] = [];
 
@@ -339,8 +378,9 @@ class RoomConnection {
   transferHost(sessionId: string) {
     this.room?.send(ROOM_MESSAGES.transferHost, { sessionId });
   }
-  startRound() {
-    this.room?.send(GAME_MESSAGES.start, {});
+  startRound(practice = false) {
+    useRoomStore.setState({ chatError: null });
+    this.room?.send(GAME_MESSAGES.start, practice ? { practice } : {});
   }
   returnToLobby() {
     this.room?.send(GAME_MESSAGES.toLobby, {});
@@ -350,10 +390,37 @@ class RoomConnection {
   }
   /** Asks to use something; the server decides and the state shows the result. */
   interact(target: InteractableId) {
+    if (target === 'computer') this.leftComputer = false;
     this.room?.send(GAME_MESSAGES.interact, { target });
   }
-  dropFuse() {
+  /** E is down on this control, or up again (null). */
+  hold(target: HoldId | null) {
+    this.room?.send(GAME_MESSAGES.hold, { target });
+  }
+  /** Puts down the fuse, or else the medkit. */
+  drop() {
     this.room?.send(GAME_MESSAGES.drop, {});
+  }
+  /** One cable per row of the relay board. */
+  connectRelays(picks: [number, number][]) {
+    this.room?.send(GAME_MESSAGES.relays, { picks });
+  }
+  enterCode(code: string) {
+    this.room?.send(GAME_MESSAGES.keypad, { code });
+  }
+  useComputer(action: ComputerAction) {
+    this.room?.send(GAME_MESSAGES.computer, action);
+    if (action.action !== 'leave') return;
+    // Whatever is still on its way must not open it again.
+    this.leftComputer = true;
+    useGameStore.setState({ screen: null });
+  }
+  askWorker(action: WorkerAction) {
+    this.room?.send(GAME_MESSAGES.worker, { action });
+  }
+  /** Development only. */
+  orderBots(order: BotOrder) {
+    this.room?.send(GAME_MESSAGES.bot, { order });
   }
   setFlashlight(on: boolean) {
     this.room?.send(GAME_MESSAGES.flashlight, { on });
@@ -413,29 +480,28 @@ class RoomConnection {
       useRoomStore.setState((s) => (s.room ? { room: { ...s.room, ...settings } } : {})),
     );
     room.onMessage(GAME_EVENTS.notice, ({ notice }: { notice: Notice }) =>
-      useGameStore.setState((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, notice } })),
+      showMessage('notice', { notice }),
     );
-    room.onMessage(GAME_EVENTS.announce, ({ line }: { line: Announcement }) =>
-      useGameStore.setState((s) => ({ announcement: { id: (s.announcement?.id ?? 0) + 1, line } })),
+    room.onMessage(GAME_EVENTS.announce, (said: AnnouncePayload) =>
+      showMessage('announcement', said),
     );
+    room.onMessage(GAME_EVENTS.speech, (speech: Speech) => showMessage('speech', speech));
     room.onMessage(GAME_EVENTS.document, (payload: unknown) => {
       const parsed = documentPayloadSchema.safeParse(payload);
-      if (parsed.success) useGameStore.setState({ document: parsed.data.sequence });
+      if (parsed.success) useGameStore.setState({ document: parsed.data });
     });
-    room.onMessage(GAME_EVENTS.effect, (effect: WorldEffect) => {
-      const now = performance.now();
-      if (effect.kind === 'switch') worldFx.switches[effect.color] = now;
-      else if (effect.kind === 'incident') {
-        worldFx.incident = {
-          incident: effect.incident,
-          startedAt: now,
-          until: now + effect.durationMs,
-        };
-      } else if (effect.kind === 'fuse.drop') {
-        worldFx.fuseFall = { startedAt: now, metres: effect.metres };
-      }
-      gameSignals.emit(effect);
+    room.onMessage(GAME_EVENTS.panel, ({ panel }: { panel: PanelId | null }) =>
+      useGameStore.setState({ panel }),
+    );
+    room.onMessage(GAME_EVENTS.screen, ({ screen }: { screen: ScreenPayload | null }) => {
+      if (!screen) this.leftComputer = false;
+      else if (this.leftComputer) return;
+      useGameStore.setState({ screen });
     });
+    room.onMessage(GAME_EVENTS.gauge, ({ value }: { value: number }) => {
+      worldFx.gauge = value;
+    });
+    room.onMessage(GAME_EVENTS.effect, (effect: WorldEffect) => applyEffect(effect));
     room.onStateChange((state) => this.onState(state));
     room.onDrop(() => {
       clearTimeout(this.reconnectedTimer);
@@ -487,6 +553,8 @@ class RoomConnection {
   }
 
   private gameSignature = '';
+  /** The setup only changes between rounds; it stays the same object until then. */
+  private setup: { text: string; value: RoundSetup | null } = { text: '', value: null };
 
   /** Decodes the round into the game store, only when something in it changed. */
   private syncGame(g: GameSchema | undefined) {
@@ -496,11 +564,20 @@ class RoomConnection {
     this.gameSignature = signature;
     const at = <T>(list: readonly T[], index: number): T => list[index] ?? list[0]!;
     const phase = at(GAME_PHASES, g.phase);
+    const before = useGameStore.getState().view;
     // A new round puts everyone somewhere else: nobody walks there.
-    if (phase !== useGameStore.getState().view.phase) this.buffers.clear();
+    if (phase !== before.phase) this.buffers.clear();
+    if (g.round !== before.round) worldFx.gauge = null;
+    if (g.setup !== this.setup.text) {
+      this.setup = { text: g.setup, value: g.setup ? (JSON.parse(g.setup) as RoundSetup) : null };
+    }
     useGameStore.setState({
       view: {
         phase,
+        practice: g.practice,
+        minPlayers: g.minPlayers,
+        botsAllowed: g.botsAllowed,
+        setup: this.setup.value,
         round: g.round,
         roundSeconds: g.roundSeconds,
         timeLeft: g.timeLeft,
@@ -515,9 +592,29 @@ class RoomConnection {
         documentSpot: g.documentSpot,
         generator: at(GENERATOR_STATUSES, g.generator),
         generatorProgress: g.generatorProgress,
+        fuel: g.fuel,
+        cooling: g.cooling,
+        powerCut: g.powerCut,
         pump: at(PUMP_STATUSES, g.pump),
         valveEngaged: g.valveEngaged,
         panelEngaged: g.panelEngaged,
+        pumpProgress: g.pumpProgress / 100,
+        solo: g.solo,
+        relays: g.relays,
+        relaysLocked: g.relaysLocked,
+        computer: at(COMPUTER_STATUSES, g.computer),
+        worker: at(WORKER_STATUSES, g.worker),
+        workerLife: g.workerLife / 100,
+        workerAsked: g.workerAsked,
+        workerShaft: g.workerShaft,
+        workerTopic: WORKER_TOPICS[g.workerTopic - 1] ?? null,
+        medkit: at(MEDKIT_STATUSES, g.medkit),
+        medkitHolder: g.medkitHolder,
+        medkitPosition: {
+          x: dequantizePosition(g.medkitX),
+          y: dequantizePosition(g.medkitY),
+          z: dequantizePosition(g.medkitZ),
+        },
         exit: at(EXIT_STATUSES, g.exit),
         doors: Object.fromEntries(
           DOOR_IDS.map((id) => [id, at(DOOR_STATUSES, g[DOOR_FIELDS[id]])]),
@@ -610,6 +707,7 @@ class RoomConnection {
     this.lastSent = null;
     this.playersSignature = '';
     this.gameSignature = '';
+    this.leftComputer = false;
     resetGameStore();
     this.pendingTeleport = null;
     this.buffers.clear();

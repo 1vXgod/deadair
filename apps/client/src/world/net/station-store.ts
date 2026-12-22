@@ -1,6 +1,6 @@
 import {
   stationNear,
-  stationsPowered,
+  stationPowered,
   type Device,
   type GameView,
   type Point3,
@@ -30,14 +30,14 @@ export function setStation(next: AtStation) {
 
 /** `at` is the middle of the player's body, `batteries` are in percent. */
 export function atStation(
-  view: Pick<GameView, 'phase' | 'stations' | 'generator'>,
+  view: Pick<GameView, 'phase' | 'stations' | 'generator' | 'powerCut'>,
   sessionId: string | null,
   at: Point3,
   batteries: Record<Device, number>,
 ): AtStation {
   const station = view.phase === 'playing' ? stationNear(view.stations, at) : undefined;
   if (!station) return NOWHERE;
-  if (!stationsPowered(view)) return { ...NOWHERE, state: 'noPower' };
+  if (!stationPowered(view, station)) return { ...NOWHERE, state: 'noPower' };
   const free = station.user === '';
   if (!free && station.user !== sessionId) return { ...NOWHERE, state: 'busy' };
   const charging = free ? null : station.device;

@@ -87,6 +87,9 @@ function RemotePlayer({ player, motionReduced }: { player: PlayerView; motionRed
   const carrying = useGameStore(
     (s) => s.view.fuse === 'carried' && s.view.fuseHolder === player.sessionId,
   );
+  const medkit = useGameStore(
+    (s) => s.view.medkit === 'carried' && s.view.medkitHolder === player.sessionId,
+  );
   const onRadio = useGameStore((s) => s.view.radioSpeaker === player.sessionId);
   const torch = player.flashlight && player.connected;
   const beam = useRef<TorchPose>({ glow: 0, position: new Vector3(), direction: new Vector3() });
@@ -186,6 +189,7 @@ function RemotePlayer({ player, motionReduced }: { player: PlayerView; motionRed
             color={helmetColor(player.userId)}
             pose={pose}
             carrying={carrying}
+            medkit={medkit}
             torch={torch}
             beam={beam}
             radio={onRadio}

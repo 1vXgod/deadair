@@ -1,3 +1,4 @@
+import { MIN_PLAYERS } from '@deadair/shared';
 import { z } from 'zod';
 
 export interface RateLimitRule {
@@ -49,6 +50,10 @@ export interface AppConfig {
     /** Room joins and quick play, per IP (slows down room-password guessing). */
     roomJoin: RateLimitRule;
   };
+  /** Players needed to start a round. Below MIN_PLAYERS only for tests. */
+  minPlayers: number;
+  /** Development and tests: every room starts with the round of this seed. */
+  roundSeed: number | null;
   /** argon2id cost parameters (defaults follow the argon2 package / OWASP guidance). */
   argon2: { memoryCost: number; timeCost: number; parallelism: number };
 }
@@ -86,6 +91,13 @@ const envSchema = z
     REDIS_KEY_PREFIX: z.string().default('kos:'),
     /** Development/test only: multiplies every rate limit (e.g. for E2E runs). */
     RATE_LIMIT_MULTIPLIER: z.coerce.number().int().min(1).max(1000).default(1),
+    /** Development/test only: lets fewer players start a round (e.g. for E2E runs). */
+    MIN_PLAYERS: z.coerce.number().int().min(1).max(MIN_PLAYERS).default(MIN_PLAYERS),
+    /** Development/test only: play the round with this seed from the log again. */
+    ROUND_SEED: z
+      .string()
+      .regex(/^\d{1,10}$/, 'must be a seed from the log')
+      .optional(),
     LIVEKIT_URL: z.string().optional(),
     LIVEKIT_API_KEY: z.string().optional(),
     LIVEKIT_API_SECRET: z.string().optional(),
@@ -111,6 +123,20 @@ const envSchema = z
         code: 'custom',
         path: ['RATE_LIMIT_MULTIPLIER'],
         message: 'RATE_LIMIT_MULTIPLIER cannot be used in production',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.MIN_PLAYERS !== MIN_PLAYERS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MIN_PLAYERS'],
+        message: 'MIN_PLAYERS cannot be changed in production',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.ROUND_SEED !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ROUND_SEED'],
+        message: 'ROUND_SEED cannot be used in production',
       });
     }
     const livekit = [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET];
@@ -186,6 +212,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       resendApiKey: optional(e.RESEND_API_KEY),
     },
     rateLimits: scaleRateLimits(DEFAULT_RATE_LIMITS, e.RATE_LIMIT_MULTIPLIER),
+    minPlayers: e.MIN_PLAYERS,
+    roundSeed: e.ROUND_SEED === undefined ? null : Number(e.ROUND_SEED),
     argon2: DEFAULT_ARGON2,
   };
 }

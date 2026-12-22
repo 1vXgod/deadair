@@ -3,7 +3,10 @@
  * server applies the rules; the client uses the same numbers to show and play them.
  */
 
-export const ROUND_SECONDS_DEFAULT = 360;
+/** A round needs this many players. Learning alone happens in practice mode. */
+export const MIN_PLAYERS = 3;
+
+export const ROUND_SECONDS_DEFAULT = 480;
 export const ROUND_SECONDS_MIN = 120;
 export const ROUND_SECONDS_MAX = 900;
 /** What the host can pick in the lobby. */
@@ -20,15 +23,74 @@ export const EYE_OFFSET = 0.72;
 
 /** Presses in the generator start-up sequence. */
 export const SEQUENCE_LENGTH = 4;
-/** Lockout after a wrong sequence. */
-export const GENERATOR_TRIP_MS = 6_000;
+/** Lockout after a wrong start. */
+export const GENERATOR_TRIP_MS = 10_000;
 /** Spin-up between the right sequence and power. */
 export const GENERATOR_START_MS = 3_500;
 
-/** Valve and panel must both be engaged within this window, by two different players. */
-export const PUMP_WINDOW_MS = 3_000;
-/** With a single player connected the window is longer and one person may do both. */
-export const PUMP_SOLO_WINDOW_MS = 9_000;
+/** Task 2, balancing the pressure. The gauge goes from 0 to 100. */
+export const PRESSURE = {
+  /** Width of the right range. */
+  width: 6,
+  /** The needle starts at least this far away from it. */
+  startsOff: 20,
+  /** Turning the wheel moves the needle this much per second. */
+  perSecond: 10,
+  /** Valve wheel and pump switch are held together for this long, by two different players. */
+  holdSeconds: 5,
+  /** Too high and a pipe bursts: the flood rises by this much. */
+  burstSurge: 0.05,
+  /** After a failed start the pumps need this long. */
+  restSeconds: 3,
+  /** Only one player left: a lever holds the wheel for this long. */
+  leverSeconds: 35,
+} as const;
+
+/** Task 3, the relays. */
+export const RELAYS = {
+  /** Wrong: seconds off the clock... */
+  penaltySeconds: 15,
+  /** ...and the breaker is out for this long: a dead board, and no power in the Power sector. */
+  powerCutSeconds: 10,
+} as const;
+
+export const COMPUTER = {
+  /** Wrong this many times in a row... */
+  tries: 3,
+  /** ...and it stays locked for this long. */
+  lockSeconds: 30,
+  /** How close (metres, from the eyes) to see the screen. */
+  range: 3,
+} as const;
+
+/** The code lock at the bottom of the service shaft. */
+export const KEYPAD = { lockSeconds: 5 } as const;
+
+/** The injured worker. */
+export const WORKER = {
+  /** Life left when somebody finds them. */
+  lifeSeconds: 90,
+  /** Every question costs this much of it. */
+  questionSeconds: 22,
+  /** Found: a player this close (metres), in the same room. */
+  findMetres: 7,
+  /** Who hears what they say. */
+  hearMetres: 8,
+  /** Seconds on the clock when they are saved, and when they die. */
+  savedSeconds: 15,
+  deadSeconds: -30,
+  /** Seconds between two calls for help. */
+  callEvery: [9, 16],
+} as const;
+
+/** Nothing but time itself takes the clock below this. */
+export const CLOCK_FLOOR = 60;
+
+/** The intercom helps a team that is stuck. */
+export const HINTS = { afterSeconds: 180, costSeconds: 15 } as const;
+
+/** How many of the last plans a new one is compared with. */
+export const PLANS_REMEMBERED = 4;
 
 /** Fraction of the facility already under water when the round starts. */
 export const WATER_START = 0.1;
@@ -204,6 +266,8 @@ export const SOUND = {
   charger: { full: 2, silent: 30 },
   /** People calling in the building: injured workers. Players only have the radio. */
   calls: { full: 2, silent: 25 },
+  /** A knob, a key or a button. */
+  controls: { full: 1, silent: 14 },
   /** Alarms and the big exit door. */
   loud: { full: 6, silent: 60 },
   /** Exponent of the natural fall-off (1 is physically exact, lower carries better). */

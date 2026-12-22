@@ -61,6 +61,9 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       resendVerification: relaxed,
       roomJoin: relaxed,
     },
+    // Most tests are about something else than the size of the team.
+    minPlayers: 1,
+    roundSeed: null,
     // Cheap argon2 parameters keep the suite fast (production uses DEFAULT_ARGON2).
     argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 },
     ...overrides,

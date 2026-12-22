@@ -159,6 +159,9 @@ export async function attachRealtime(
       log: app.log,
       timing,
       blocksChannel,
+      minPlayers: config.minPlayers,
+      roundSeed: config.roundSeed,
+      bots: config.env !== 'production',
     }),
   );
 

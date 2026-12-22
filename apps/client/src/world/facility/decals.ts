@@ -1,10 +1,4 @@
-import {
-  LOWER_FLOOR,
-  SECTORS,
-  UPPER_FLOOR,
-  type Language,
-  type SwitchColor,
-} from '@deadair/shared';
+import { GAUGE, LOWER_FLOOR, SECTORS, UPPER_FLOOR, type Language } from '@deadair/shared';
 import { CanvasTexture, MeshStandardMaterial, SRGBColorSpace } from 'three';
 import { translate } from '../../i18n';
 import type { Vec } from './kit';
@@ -36,6 +30,7 @@ export function decals(language: Language): readonly Decal[] {
     color: SECTORS[sector].color,
     opacity: 0.85,
   });
+  const gaugeAt = translate(language, 'sign.gaugeAt', { place: 'B2' }).toUpperCase();
   return [
     {
       text: t('sign.room.hall'),
@@ -115,19 +110,25 @@ export function decals(language: Language): readonly Decal[] {
     },
     {
       text: t('sign.valve'),
-      position: [-5.6, LOWER_FLOOR + 1.88, 33.0],
+      position: [-5.6, LOWER_FLOOR + 1.88, 33.03],
       turn: Math.PI,
       size: [1.0, 0.24],
       color: '#e7e9ee',
       plate: '#2f6076',
     },
+    // Whoever is at the valve has to know where the others are needed.
     {
-      text: t('sign.pumpControl'),
-      position: [6.4, LOWER_FLOOR + 2.02, 33],
-      turn: EAST,
-      size: [1.16, 0.18],
-      color: '#e7e9ee',
-      plate: '#2f6076',
+      ...{ text: gaugeAt, position: [-5.6, LOWER_FLOOR + 2.16, 33.03], turn: Math.PI },
+      ...{ size: [1.34, 0.2], color: SECTORS.power.color, plate: '#14171c', arrow: 'up' },
+    },
+    {
+      ...{ text: gaugeAt, position: [6.5, LOWER_FLOOR + 1.6, 33], turn: EAST },
+      ...{ size: [1, 0.16], color: SECTORS.power.color, plate: '#14171c', arrow: 'up' },
+    },
+    {
+      ...{ text: t('sign.pumpControl'), turn: WEST },
+      ...{ position: [GAUGE.x + 0.086, UPPER_FLOOR + 1.42, GAUGE.z], size: [0.8, 0.13] },
+      ...{ color: '#e7e9ee', plate: '#2f6076' },
     },
     {
       text: t('sign.evacuation'),
@@ -213,9 +214,3 @@ export function paintMaterial(map: CanvasTexture, glows: number, opacity = 1) {
 export function decalMaterial(decal: Decal, seed: number): MeshStandardMaterial {
   return paintMaterial(decalTexture(decal, seed), decal.plate ? 0.22 : 0, decal.opacity);
 }
-
-export const SWITCH_HEX: Record<SwitchColor, string> = {
-  red: '#e2261c',
-  yellow: '#f0b012',
-  blue: '#2c72e8',
-};

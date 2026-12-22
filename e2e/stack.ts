@@ -41,6 +41,10 @@ export const SERVER_ENV = {
   MAIL_FROM: `DEAD AIR tests <${MAIL_SENDER}>`,
   // Each run registers several accounts from one address.
   RATE_LIMIT_MULTIPLIER: '50',
+  // Most tests need two players. `E2E_MIN_PLAYERS=3`: the real rule, for `round` and `practice`.
+  MIN_PLAYERS: process.env.E2E_MIN_PLAYERS ?? '1',
+  // `E2E_SEED=<number>`: the same round every time, to look into a failure.
+  ...(process.env.E2E_SEED ? { ROUND_SEED: process.env.E2E_SEED } : {}),
 };
 
 export const CLIENT_ENV = {

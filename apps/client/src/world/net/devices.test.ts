@@ -57,6 +57,7 @@ describe('a player at a charging station', () => {
   const view = (station: Partial<Station> = {}, rest: Partial<GameView> = {}) => ({
     phase: 'playing' as const,
     generator: 'running' as const,
+    powerCut: false,
     stations: [{ spot: 0, user: '', device: 'radio' as const, ...station }],
     ...rest,
   });
@@ -102,6 +103,14 @@ describe('a player at a charging station', () => {
       ...nothing,
       state: 'noPower',
     });
+    // The breaker of the relays only cuts the Power sector.
+    const inPower = STATION_SPOTS.findIndex((s) => s.room === 'generator');
+    const cut = (spot: number) => {
+      const { x, y, z } = STATION_SPOTS[spot]!;
+      return atStation(view({ spot }, { powerCut: true }), 'me', { x, y, z }, batteries).state;
+    };
+    expect(cut(inPower)).toBe('noPower');
+    expect(cut(0)).not.toBe('noPower');
     expect(atStation(view(), 'me', { ...there, x: there.x + 9 }, batteries)).toEqual({
       ...nothing,
       state: 'none',

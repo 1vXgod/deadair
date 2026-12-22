@@ -450,14 +450,31 @@ export const INTERACTABLE_IDS = [
   'generator.red',
   'generator.yellow',
   'generator.blue',
+  'generator.fuel',
+  'generator.cooling',
+  'start.green',
+  'start.white',
+  'start.red',
   'pump.valve',
+  'pump.left',
+  'pump.right',
+  'pump.lever',
   'pump.panel',
+  'relays',
+  'computer',
+  'keypad',
+  'worker',
+  'medkit',
   'exit.override',
 ] as const;
 export type InteractableId = (typeof INTERACTABLE_IDS)[number];
 
 /** Things that lie somewhere else every round. */
-export type LooseId = 'fuse' | 'document';
+export type LooseId = 'fuse' | 'document' | 'worker' | 'medkit';
+
+/** Used for as long as E is held down. */
+export const HOLD_IDS = ['pump.valve', 'pump.left', 'pump.right', 'pump.panel'] as const;
+export type HoldId = (typeof HOLD_IDS)[number];
 
 const handle = (id: DoorId, height = 1.3): Point3 => ({
   x: DOORS[id].x,
@@ -478,8 +495,22 @@ export const INTERACT_POINTS: Record<Exclude<InteractableId, LooseId>, Point3> =
   'generator.red': { x: 33.75, y: 1.3, z: 0.65 },
   'generator.yellow': { x: 33.75, y: 1.3, z: 1.35 },
   'generator.blue': { x: 33.75, y: 1.3, z: 2.05 },
-  'pump.valve': { x: -5.6, y: LOWER_FLOOR + 1.35, z: 33 },
-  'pump.panel': { x: 6.4, y: LOWER_FLOOR + 1.4, z: 33 },
+  // The same panel with the controls of the manual.
+  'generator.fuel': { x: 33.8, y: 1.18, z: 0.62 },
+  'generator.cooling': { x: 33.8, y: 1.18, z: 1.16 },
+  'start.green': { x: 33.8, y: 1.18, z: 1.58 },
+  'start.white': { x: 33.8, y: 1.18, z: 1.92 },
+  'start.red': { x: 33.8, y: 1.18, z: 2.26 },
+  // The valve wheel: held in the middle, turned at its sides. Whoever stands there faces south.
+  'pump.valve': { x: -5.6, y: LOWER_FLOOR + 1.35, z: 32.72 },
+  'pump.left': { x: -5.22, y: LOWER_FLOOR + 1.35, z: 32.72 },
+  'pump.right': { x: -5.98, y: LOWER_FLOOR + 1.35, z: 32.72 },
+  'pump.lever': { x: -6.62, y: LOWER_FLOOR + 1.2, z: 32.8 },
+  // Upstairs, under the only gauge.
+  'pump.panel': { x: 35.4, y: UPPER_FLOOR + 1.12, z: 6.4 },
+  relays: { x: 42.5, y: UPPER_FLOOR + 1.5, z: -1.6 },
+  computer: { x: 24.4, y: UPPER_FLOOR + 1.08, z: 14.26 },
+  keypad: { x: 22.05, y: LOWER_FLOOR + 1.35, z: 26.28 },
   'exit.override': { x: -29.3, y: 1.12, z: -1 },
 };
 
@@ -521,6 +552,57 @@ export const DOCUMENT_SPOTS: readonly (Point3 & { room: RoomId; rotationY: numbe
   { x: -15.2, y: 1.6, z: -1.92, room: 'west', rotationY: 0 },
   { x: 23.6, y: UPPER_FLOOR + 1.6, z: 8.28, room: 'office', rotationY: 0 },
   { x: 14.6, y: LOWER_FLOOR + 1.6, z: 26.28, room: 'pumpoffice', rotationY: 0 },
+];
+
+/** A place on a wall. `rotationY` turns the front (+z) into the room. */
+export type WallSpot = Point3 & { room: RoomId; rotationY: number };
+
+/** The only gauge of the pumps, above their switch. */
+export const GAUGE: WallSpot = {
+  ...{ x: 35.2, y: UPPER_FLOOR + 2.02, z: 6.4 },
+  ...{ room: 'switchroom', rotationY: Math.PI / 2 },
+};
+
+/** Clocks where two players have to agree on a moment: next to the gauge, and above the valve. */
+export const CLOCK_SPOTS: readonly WallSpot[] = [
+  { x: 35.2, y: UPPER_FLOOR + 2.1, z: 7.6, room: 'switchroom', rotationY: Math.PI / 2 },
+  { x: -5.6, y: LOWER_FLOOR + 2.48, z: 33.06, room: 'pump', rotationY: Math.PI },
+];
+
+/** Where the wall with the 16 symbols may be. */
+export const SYMBOL_WALL_SPOTS: readonly WallSpot[] = [
+  { x: -4.6, y: LOWER_FLOOR + 1.85, z: 37.8, room: 'pump', rotationY: Math.PI },
+  { x: 17.7, y: LOWER_FLOOR + 1.75, z: 26.2, room: 'pumpoffice', rotationY: 0 },
+];
+
+/** The names of the shift, for the password. */
+export const STAFF_BOARD: WallSpot = {
+  ...{ x: 9.2, y: LOWER_FLOOR + 1.7, z: 34.3 },
+  ...{ room: 'pumpoffice', rotationY: Math.PI / 2 },
+};
+/** The doors of the four lockers, from left to right for whoever stands in front of them. */
+export const LOCKER_SPOTS: readonly WallSpot[] = [0, 1, 2, 3].map((i) => ({
+  ...{ x: 16.9 + (1.5 - i) * 0.63, y: LOWER_FLOOR + 1.31, z: 36.2 },
+  ...{ room: 'pumpoffice' as const, rotationY: Math.PI },
+}));
+
+/** Where the injured worker may sit, back to the wall. The point is their chest. */
+export const WORKER_SPOTS: readonly WallSpot[] = [
+  { x: 19.6, y: 0.62, z: 6.6, room: 'generator', rotationY: Math.PI / 2 },
+  { x: 19.6, y: UPPER_FLOOR + 0.62, z: -5.2, room: 'gallery', rotationY: Math.PI / 2 },
+  { x: 45.8, y: UPPER_FLOOR + 0.62, z: -1.4, room: 'switchroom', rotationY: 0 },
+  { x: 34.4, y: UPPER_FLOOR + 0.62, z: 18.6, room: 'office', rotationY: -Math.PI / 2 },
+  { x: -8.4, y: LOWER_FLOOR + 0.62, z: 29.6, room: 'pump', rotationY: Math.PI / 2 },
+  { x: 12.4, y: LOWER_FLOOR + 0.62, z: 26.6, room: 'pumpoffice', rotationY: 0 },
+];
+
+/** First-aid boxes. The medkit is in the one farthest from the worker. */
+export const MEDKIT_SPOTS: readonly WallSpot[] = [
+  { x: 19.3, y: 1.35, z: 4.6, room: 'generator', rotationY: Math.PI / 2 },
+  { x: 40.7, y: UPPER_FLOOR + 1.35, z: 13.7, room: 'switchroom', rotationY: Math.PI },
+  { x: 19.3, y: UPPER_FLOOR + 1.35, z: 13.2, room: 'office', rotationY: Math.PI / 2 },
+  { x: -3.3, y: LOWER_FLOOR + 1.35, z: 22.3, room: 'pump', rotationY: 0 },
+  { x: 22.7, y: LOWER_FLOOR + 1.35, z: 29.2, room: 'pumpoffice', rotationY: -Math.PI / 2 },
 ];
 
 // ---------------------------------------------------------------------------

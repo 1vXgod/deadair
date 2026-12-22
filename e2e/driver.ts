@@ -6,10 +6,12 @@ import {
   INTERACT_POINTS,
   PLAYER_CENTER_Y,
   STATION_SPOTS,
+  type DocumentPayload,
   type DoorId,
   type GameView,
   type InteractableId,
   type Point3,
+  type ScreenPayload,
 } from '../packages/shared/src/index.js';
 import { expect, type Page } from '@playwright/test';
 
@@ -59,7 +61,9 @@ interface GameHook {
   position(): [number, number, number];
   look(yaw: number, pitch: number): void;
   view(): GameView;
-  document(): string[] | null;
+  document(): DocumentPayload | null;
+  screen(): ScreenPayload | null;
+  gauge(): number | null;
   stamina(): { level: number; exhausted: boolean };
   target(): InteractableId | null;
   setRoundSeconds(seconds: number): void;
@@ -72,14 +76,27 @@ type HookWindow = Window & { __deadairGame: GameHook };
  * the player looks).
  */
 export class Driver {
+  /** Whether the way down may be the ladder. It opens the hatch at the bottom for everyone. */
+  shaft = true;
+
   constructor(readonly page: Page) {}
 
   view(): Promise<GameView> {
     return this.page.evaluate(() => (window as unknown as HookWindow).__deadairGame.view());
   }
 
-  document(): Promise<string[] | null> {
+  document(): Promise<DocumentPayload | null> {
     return this.page.evaluate(() => (window as unknown as HookWindow).__deadairGame.document());
+  }
+
+  /** What the computer shows this player. */
+  screen(): Promise<ScreenPayload | null> {
+    return this.page.evaluate(() => (window as unknown as HookWindow).__deadairGame.screen());
+  }
+
+  /** Where this player sees the needle, or null from anywhere but the switch room. */
+  gauge(): Promise<number | null> {
+    return this.page.evaluate(() => (window as unknown as HookWindow).__deadairGame.gauge());
   }
 
   stamina() {
@@ -228,7 +245,8 @@ export class Driver {
       // The hatch is bolted on the side of the shaft, and nobody climbs with full hands.
       const fromShaft = from[2] > 2 || (from[1] < DOORS.hatch.z && from[1] > 20 && from[0] > 19);
       const full = await this.page.getByTestId('carrying').isVisible();
-      const closed: DoorId[] = !full && (now.hatch === 'open' || fromShaft) ? [] : ['hatch'];
+      const shaft = now.hatch === 'open' || (fromShaft && this.shaft);
+      const closed: DoorId[] = !full && shaft ? [] : ['hatch'];
       const way = await this.page.evaluate(
         async ([file, find, from, to, closed]) => {
           const walkable = (await import(file)) as Record<string, (...args: unknown[]) => Spot[]>;
@@ -277,8 +295,8 @@ export class Driver {
     }
   }
 
-  /** Looks at `at` until the prompt for `target` shows, then presses E. */
-  async use(target: InteractableId, at: Point3) {
+  /** Looks at `at` until the prompt for `target` shows. */
+  async aim(target: InteractableId, at: Point3) {
     await expect
       .poll(
         () =>
@@ -297,7 +315,20 @@ export class Driver {
         { message: `crosshair on ${target}`, timeout: 8000, intervals: [60] },
       )
       .toBe(target);
+  }
+
+  async use(target: InteractableId, at: Point3) {
+    await this.aim(target, at);
     await this.page.keyboard.press('KeyE');
     await this.page.waitForTimeout(260);
+  }
+
+  /** Takes hold of a wheel or a switch, until `letGo`. */
+  async hold(target: InteractableId, at: Point3) {
+    await this.aim(target, at);
+    await this.page.keyboard.down('KeyE');
+  }
+  letGo() {
+    return this.page.keyboard.up('KeyE');
   }
 }

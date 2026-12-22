@@ -1,5 +1,6 @@
 import {
   CHAT_MESSAGE_MAX_LENGTH,
+  isBot,
   ROOM_CAPACITY_MAX,
   ROOM_CAPACITY_MIN,
   type ChatEntry,
@@ -14,6 +15,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useGameStore } from '../game-store';
 import { roomConnection, useRoomStore, type PlayerView } from '../net/room-store';
 import { useVoiceStore, voice } from '../net/voice';
+import { useMissingPlayers } from './missing-players';
 import { PlayerVolume } from './PlayerVolume';
 
 function inviteLink(code: string): string {
@@ -110,6 +112,7 @@ export function ChatBox() {
   const chat = useRoomStore((s) => s.chat);
   const chatError = useRoomStore((s) => s.chatError);
   const me = useRoomStore((s) => s.players.find((p) => p.sessionId === s.sessionId));
+  const missing = useMissingPlayers();
   const [text, setText] = useState('');
   const list = useRef<HTMLOListElement>(null);
 
@@ -125,15 +128,17 @@ export function ChatBox() {
   }
 
   const errorKey =
-    chatError === 'chat_rate_limited'
-      ? 'room.chat.rateLimited'
-      : chatError === 'chat_muted'
-        ? 'room.chat.muted'
-        : chatError === 'not_host'
-          ? 'room.notHost'
-          : chatError
-            ? 'room.chat.invalid'
-            : null;
+    chatError === 'too_few_players'
+      ? 'game.lobby.need'
+      : chatError === 'chat_rate_limited'
+        ? 'room.chat.rateLimited'
+        : chatError === 'chat_muted'
+          ? 'room.chat.muted'
+          : chatError === 'not_host'
+            ? 'room.notHost'
+            : chatError
+              ? 'room.chat.invalid'
+              : null;
 
   return (
     <div className="hud chat" data-testid="chat">
@@ -142,7 +147,7 @@ export function ChatBox() {
           <ChatLine key={entry.id} entry={entry} />
         ))}
       </ol>
-      {errorKey && <div className="chat__error">{t(errorKey)}</div>}
+      {errorKey && <div className="chat__error">{t(errorKey, missing)}</div>}
       <form onSubmit={submit}>
         <input
           className="chat__input"
@@ -260,7 +265,7 @@ function PlayerRow({
           </span>
         )}
       </div>
-      {!isMe && (
+      {!isMe && !isBot(player.userId) && (
         <div className="players__actions">
           <PlayerVolume player={player} />
           <button

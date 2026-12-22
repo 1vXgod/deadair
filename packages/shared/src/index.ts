@@ -13,5 +13,7 @@ export * from './game/acoustics.js';
 export * from './game/radio.js';
 export * from './game/stamina.js';
 export * from './game/stairs.js';
+export * from './game/puzzles.js';
+export * from './game/routes.js';
 export * from './game/state.js';
 export { hasForbiddenChars } from './schemas/common.js';

@@ -1,23 +1,14 @@
-import { STATION_SPOTS, stationsPowered } from '@deadair/shared';
-import { useEffect, useMemo } from 'react';
-import { PlaneGeometry } from 'three';
-import { translate, useLanguage } from '../../i18n';
+import { STATION_SPOTS, stationPowered } from '@deadair/shared';
+import { useT } from '../../i18n';
 import { useGameStore } from '../game-store';
 import { chargeOf } from '../net/charge';
-import { decalMaterial, type Decal } from './decals';
 import { blink } from './blink';
+import { Plate } from './Drawing';
 import { Lamp } from './Lamp';
 import { Model } from './Model';
 import { buildHandset, buildStation, buildStationLight } from './radio-models';
 import { buildTorch } from './torch-model';
 
-const SIGN: Omit<Decal, 'text'> = {
-  position: [0, 0.58, 0.03],
-  turn: 0,
-  size: [1.1, 0.2],
-  color: '#dff5e6',
-  plate: '#1f5a3a',
-};
 const LAMPS = 5;
 
 /** Red without power, green when free; while something charges the lamps count its battery. */
@@ -25,7 +16,10 @@ function Station({ index }: { index: number }) {
   const user = useGameStore((s) => s.view.stations[index]?.user ?? '');
   const device = useGameStore((s) => s.view.stations[index]?.device ?? 'radio');
   const talking = useGameStore((s) => user !== '' && s.view.radioSpeaker === user);
-  const powered = useGameStore((s) => stationsPowered(s.view));
+  const powered = useGameStore((s) => {
+    const station = s.view.stations[index];
+    return station !== undefined && stationPowered(s.view, station);
+  });
   return (
     <>
       <Model build={buildStation} />
@@ -62,33 +56,19 @@ function Station({ index }: { index: number }) {
 /** The charging stations of this round, wherever the server put them. */
 export function Stations() {
   const spots = useGameStore((s) => s.view.stations.map((station) => station.spot).join());
-  const language = useLanguage();
-  const sign = useMemo(() => {
-    const text = translate(language, 'sign.station').toUpperCase();
-    return {
-      geometry: new PlaneGeometry(...SIGN.size),
-      material: decalMaterial({ ...SIGN, text }, 60),
-    };
-  }, [language]);
-  useEffect(
-    () => () => {
-      sign.geometry.dispose();
-      sign.material.map?.dispose();
-      sign.material.dispose();
-    },
-    [sign],
-  );
+  const t = useT();
   if (spots === '') return null;
   return spots.split(',').map((spot, index) => {
     const at = STATION_SPOTS[Number(spot)]!;
     return (
       <group key={spot} position={[at.x, at.y, at.z]} rotation={[0, at.rotationY, 0]}>
         <Station index={index} />
-        <mesh
-          geometry={sign.geometry}
-          material={sign.material}
-          position={[...SIGN.position]}
-          dispose={null}
+        <Plate
+          text={t('sign.station').toUpperCase()}
+          size={[1.1, 0.2]}
+          position={[0, 0.58, 0.03]}
+          color="#dff5e6"
+          plate="#1f5a3a"
         />
       </group>
     );

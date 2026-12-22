@@ -1,7 +1,7 @@
 /**
  * Recordings of the real world (CREDITS.md says whose): people breathing, boots and hands, a
- * flashlight's button. The file name says what it is: man-in-1.wav, stairs-3.wav, land-metal-2.wav.
- * Another file in the folder joins by itself.
+ * flashlight's button, the injured worker. The file name says what it is: man-in-1.wav, stairs-3.wav,
+ * land-metal-2.wav. Another file in the folder joins by itself.
  */
 const FILES = import.meta.glob<string>('./recordings/*.wav', {
   eager: true,
@@ -68,8 +68,14 @@ export function recordingIds(kind: string): readonly string[] {
   return kinds.get(kind) ?? [];
 }
 
-/** Any one of the recordings of a kind. */
+const lastOf = new Map<string, string>();
+
+/** Any one of the recordings of a kind, but not the same one twice in a row. */
 export function anyRecording(kind: string): AudioBuffer | undefined {
   const all = recordingIds(kind);
-  return buffers.get(all[Math.floor(Math.random() * all.length)] ?? '');
+  const others = all.length > 1 ? all.filter((id) => id !== lastOf.get(kind)) : all;
+  const id = others[Math.floor(Math.random() * others.length)];
+  if (id === undefined) return undefined;
+  lastOf.set(kind, id);
+  return buffers.get(id);
 }

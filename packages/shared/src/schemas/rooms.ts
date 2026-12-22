@@ -185,5 +185,11 @@ export const ROOM_CLOSE_CODES = {
 } as const;
 
 /** Error codes sent with ROOM_EVENTS.error. */
-export const ROOM_ERROR_CODES = ['chat_rate_limited', 'chat_muted', 'not_host', 'invalid'] as const;
+export const ROOM_ERROR_CODES = [
+  'chat_rate_limited',
+  'chat_muted',
+  'not_host',
+  'too_few_players',
+  'invalid',
+] as const;
 export type RoomErrorCode = (typeof ROOM_ERROR_CODES)[number];

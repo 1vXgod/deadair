@@ -1,7 +1,9 @@
 import {
   DOORS,
   FUSE_SPOTS,
+  GAUGE,
   GROUND,
+  INTERACT_POINTS,
   LADDER_WELL,
   LOWER_FLOOR,
   OPENINGS,
@@ -129,7 +131,9 @@ export function gallery(kit: Kit) {
 
   const stripe = POWER_STRIPE;
   onWall(kit, 'gallery', 'north', (l) => dress(kit, l, F, r.ceiling, { every: 4, stripe }));
-  onWall(kit, 'gallery', 'west', (l) => dress(kit, l, F, r.ceiling, { every: 4, stripe }));
+  onWall(kit, 'gallery', 'west', (l) =>
+    dress(kit, l, F, r.ceiling, { every: 4, stripe, skip: [[4.6, 5.8]] }),
+  );
   onWall(kit, 'gallery', 'south', (l) =>
     dress(kit, l, F, r.ceiling, {
       every: 4,
@@ -354,21 +358,55 @@ export function switchroom(kit: Kit) {
   wall(kit, 'x', r.minZ, ROOMS.stairs.maxX + T / 2, r.maxX, F - 0.3, r.ceiling);
   const stripe = POWER_STRIPE;
   const top = r.ceiling;
-  onWall(kit, 'switchroom', 'north', (l) => dress(kit, l, F, top, { every: 4, stripe }));
-  onWall(kit, 'switchroom', 'south', (l) => dress(kit, l, F, top, { every: 4, stripe }));
+  onWall(kit, 'switchroom', 'north', (l) =>
+    dress(kit, l, F, top, {
+      every: 4,
+      stripe,
+      // The relay board, and the place of the injured worker.
+      skip: [
+        [0.6, 2.4],
+        [4.2, 5.4],
+      ],
+    }),
+  );
+  onWall(kit, 'switchroom', 'south', (l) =>
+    dress(kit, l, F, top, { every: 4, stripe, skip: [[0, 0.6]] }),
+  );
   onWall(kit, 'switchroom', 'east', (l) => dress(kit, l, F, top, { every: 4 }));
   onWall(kit, 'switchroom', 'west', (l) =>
     dress(kit, l, F, top, {
       every: 5.3,
       stripe,
-      // Local x runs from south to north: the doors at z = 11 and z = 3.
+      // Local x runs from south to north: the doors at z = 11 and z = 3, the gauge between them.
       skip: [
         [-6.5, -3.5],
+        [-1, 0.2],
         [1.35, 4.65],
       ],
     }),
   );
   for (const x of [38, 41, 44]) beam(kit, 'z', 15.6, [x, top - 0.18, 6], IRON, 0.7);
+
+  // The gauge of the pumps, and their switch under it (Pressure.tsx).
+  kit.at([r.minX + T / 2, F, GAUGE.z], Math.PI / 2, () => {
+    kit.box('paint', '#59616e', [1.12, 1.78, 0.08], [0, 1.66, 0.04], { bevel: 0.02 });
+    kit.ring('steel', STEEL, 0.47, 0.035, [0, GAUGE.y - F, 0.09]);
+    kit.box('paint', '#8c939e', [0.66, 0.42, 0.13], [0, 1.1, 0.12], { bevel: 0.03 });
+    kit.pipe('steel', STEEL, 0.03, [
+      [0.44, 0.8, 0.05],
+      [0.44, 0.05, 0.05],
+    ]);
+  });
+  // The relay board (labels and lamps: Puzzles.tsx), fed from the cable duct above.
+  kit.at([INTERACT_POINTS.relays.x, F, r.minZ + T / 2], 0, () => {
+    kit.box('paint', '#59616e', [1.56, 1.32, 0.16], [0, 1.5, 0.08], { bevel: 0.03 });
+    for (const x of [-0.6, 0.6]) {
+      kit.box('paint', '#9a5a1c', [0.24, top - F - 2.14, 0.11], [x, (top - F + 2.14) / 2, 0.06]);
+    }
+    for (let i = 0; i < 3; i++) {
+      kit.box('dark', BLACK, [1.42, 0.035, 0.05], [0, 0.945 + i * 0.32, 0.18], { bevel: 0.006 });
+    }
+  });
 
   // Switchgear: a double row in the middle and one along the east wall.
   const tints = ['#7b828d', '#8c939e', '#7b828d', ORANGE, '#8c939e', '#7b828d'];
@@ -461,12 +499,21 @@ export function office(kit: Kit) {
       ],
     }),
   );
-  onWall(kit, 'office', 'west', (l) => dress(kit, l, F, top, { every: 6, stripe }));
+  onWall(kit, 'office', 'west', (l) =>
+    dress(kit, l, F, top, { every: 6, stripe, skip: [[0.5, 1.1]] }),
+  );
   onWall(kit, 'office', 'south', (l) =>
     dress(kit, l, F, top, { every: 5.3, stripe, skip: [[5, 7]] }),
   );
   onWall(kit, 'office', 'east', (l) =>
-    dress(kit, l, F, top, { every: 4, stripe, skip: [[-4.5, -1.5]] }),
+    dress(kit, l, F, top, {
+      every: 4,
+      stripe,
+      skip: [
+        [-4.5, -1.5],
+        [4, 5.2],
+      ],
+    }),
   );
   for (const x of [22, 27, 32]) beam(kit, 'z', 11.6, [x, top - 0.16, 14], IRON, 0.6);
   duct(kit, 'x', 15.4, 0.5, [27, top - 0.4, 18.6], '#7d838d');
@@ -586,17 +633,39 @@ export function pumpoffice(kit: Kit) {
     dress(kit, l, L, top, {
       every: 4.6,
       stripe,
+      // From west to east: the injured worker, the notice board, the relay plan, the hatch.
       skip: [
+        [-4.2, -3],
         [-2.6, -0.2],
-        [4.1, 5.9],
+        [0.6, 2.8],
+        [4.1, 6.4],
       ],
     }),
   );
   onWall(kit, 'pumpoffice', 'south', (l) => dress(kit, l, L, top, { every: 4.6, stripe }));
-  onWall(kit, 'pumpoffice', 'east', (l) => dress(kit, l, L, top, { every: 5.5, stripe }));
-  onWall(kit, 'pumpoffice', 'west', (l) =>
-    dress(kit, l, L, top, { every: 5.5, stripe, skip: [[-1.2, 2.2]] }),
+  onWall(kit, 'pumpoffice', 'east', (l) =>
+    dress(kit, l, L, top, { every: 5.5, stripe, skip: [[-2.6, -2]] }),
   );
+  onWall(kit, 'pumpoffice', 'west', (l) =>
+    dress(kit, l, L, top, {
+      every: 5.5,
+      stripe,
+      skip: [
+        [-3.7, -1.9],
+        [-1.2, 2.2],
+      ],
+    }),
+  );
+  // The code lock next to the hatch (keys and lamp: Puzzles.tsx).
+  const lock = INTERACT_POINTS.keypad;
+  kit.at([lock.x, lock.y, r.minZ + T / 2], 0, () => {
+    kit.box('paint', '#8c939e', [0.24, 0.36, 0.1], [0, 0, 0.05], { bevel: 0.02 });
+    kit.pipe('steel', STEEL, 0.02, [
+      [0, 0.18, 0.05],
+      [0, 0.52, 0.05],
+      [-0.3, 0.52, 0.05],
+    ]);
+  });
   for (const x of [12, 16, 20]) beam(kit, 'z', 10.6, [x, top - 0.14, 31.5], IRON, 0.55);
   for (const [z, radius] of [
     [35.9, 0.16],

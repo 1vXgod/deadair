@@ -11,7 +11,7 @@ import {
   SpriteMaterial,
 } from 'three';
 import { facilityTextures, seeded } from '../facility/textures';
-import { activeIncident } from '../game-store';
+import { activeIncident, BURST_PIPE, worldFx } from '../game-store';
 
 /** Dust that drifts around the camera; one draw call, animated in the vertex shader. */
 export function Dust({ count }: { count: number }) {
@@ -75,8 +75,8 @@ export function Dust({ count }: { count: number }) {
 interface Vent {
   position: [number, number, number];
   drift: [number, number, number];
-  /** Always leaking a little, or only while a pipe has burst. */
-  burst?: boolean;
+  /** Leaks only while a pipe has burst: in an incident, or at the pumps. The others always do. */
+  burst?: 'incident' | 'pumps';
 }
 
 const VENTS: Vent[] = [
@@ -84,10 +84,16 @@ const VENTS: Vent[] = [
   { position: [-9.9, 0.3, -8], drift: [0.35, 0.6, 0.2] },
   { position: [21.6, 0.3, -5.6], drift: [0.1, 0.7, 0.35] },
   { position: [-7.6, LOWER_FLOOR + 1.6, 32.2], drift: [0.5, 0.45, -0.2] },
-  { position: [10.1, 4.3, -2.8], drift: [-1.6, -0.9, 0.3], burst: true },
-  { position: [-10, 4.4, 2.8], drift: [1.6, -0.9, -0.2], burst: true },
-  { position: [23.2, 3.0, -4], drift: [0.3, 0.6, 1.7], burst: true },
-  { position: [-1.4, 2.5, 16], drift: [1.2, -1, 0.3], burst: true },
+  { position: [10.1, 4.3, -2.8], drift: [-1.6, -0.9, 0.3], burst: 'incident' },
+  { position: [-10, 4.4, 2.8], drift: [1.6, -0.9, -0.2], burst: 'incident' },
+  { position: [23.2, 3.0, -4], drift: [0.3, 0.6, 1.7], burst: 'incident' },
+  { position: [-1.4, 2.5, 16], drift: [1.2, -1, 0.3], burst: 'incident' },
+  { position: [BURST_PIPE.x, BURST_PIPE.y, BURST_PIPE.z], drift: [0.5, 1, -1.2], burst: 'pumps' },
+  {
+    position: [BURST_PIPE.x, BURST_PIPE.y, BURST_PIPE.z],
+    drift: [-0.9, 0.5, -0.8],
+    burst: 'pumps',
+  },
 ];
 const PUFFS = 5;
 
@@ -112,9 +118,12 @@ export function Steam() {
   );
   useEffect(() => () => sprites.forEach(({ sprite }) => sprite.material.dispose()), [sprites]);
   useFrame(({ clock }) => {
-    const bursting = activeIncident('steam');
+    const bursting = {
+      incident: activeIncident('steam'),
+      pumps: performance.now() < worldFx.burstUntil,
+    };
     for (const { vent, k, sprite } of sprites) {
-      sprite.visible = !vent.burst || bursting;
+      sprite.visible = !vent.burst || bursting[vent.burst];
       if (!sprite.visible) continue;
       const life = (clock.elapsedTime * (vent.burst ? 0.9 : 0.24) + k / PUFFS) % 1;
       const reach = vent.burst ? 1.9 : 1.5;

@@ -1,34 +1,66 @@
 import {
   FLASHLIGHT,
+  KEYPAD,
   objectivesDone,
   OBJECTIVES,
+  PRESSURE,
   RADIO,
   stationsPowered,
-  SWITCH_COLORS,
   type GameView,
   type Objective,
+  type PuzzleColor,
 } from '@deadair/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useT, type MessageKey } from '../../i18n';
 import { gameSignals, useGameStore } from '../game-store';
-import { useTargetStore } from '../hand-stores';
-import { SwitchShape } from '../SwitchShape';
+import { ColorShape } from '../ColorShape';
+import { useHoldStore, useTargetStore } from '../hand-stores';
+import type { InteractionLabel } from '../interaction';
 import { liveBodies } from '../net/live-poses';
 import { useRadioStore } from '../net/radio-store';
 import { useRoomStore } from '../net/room-store';
 import { useStationStore } from '../net/station-store';
 import { useTorchStore } from '../net/torch-store';
 import { useVoiceStore, voice } from '../net/voice';
+import { BotOrders } from './BotOrders';
 import { formatClock } from './clock';
 import { StaminaBar } from './StaminaBar';
 import { lightsOut, useTorchHint } from './torch-hint';
+import { WorkerCard } from './WorkerCard';
 
 type Condition = 'critical' | 'unstable' | 'evacuate';
 
 function condition(view: GameView): Condition {
   if (view.exit === 'open') return 'evacuate';
-  return view.generator === 'running' && view.pump === 'running' ? 'unstable' : 'critical';
+  const { power, relays, pumps } = objectivesDone(view);
+  return power && relays && pumps ? 'unstable' : 'critical';
+}
+
+/** "+15 s, worker saved": everybody sees when and why the clock was moved. */
+function ClockNews() {
+  const t = useT();
+  const change = useTimed(
+    useGameStore((s) => s.clock),
+    CLOCK_MS,
+  );
+  if (!change) return null;
+  const { id, seconds, why } = change;
+  return (
+    <div
+      key={id}
+      className={`gh-clock${seconds < 0 ? ' gh-clock--less' : ''}`}
+      role="status"
+      data-testid="clock-change"
+      data-seconds={seconds}
+    >
+      <strong>
+        {seconds > 0 ? '+' : '−'}
+        {Math.abs(seconds)} s
+      </strong>{' '}
+      {t(`game.clock.${why}`)}
+    </div>
+  );
 }
 
 /** Top-left: how bad things are, and how long is left. */
@@ -37,7 +69,8 @@ function FacilityStatus() {
   const status = useGameStore((s) => condition(s.view));
   const timeLeft = useGameStore((s) => s.view.timeLeft);
   const water = useGameStore((s) => Math.round(s.view.water * 100));
-  const urgent = timeLeft <= 60;
+  const practice = useGameStore((s) => s.view.practice);
+  const urgent = timeLeft <= 60 && !practice;
   return (
     <section className={`gh-status gh-status--${status}`} data-testid="facility-status">
       <span className="gh-status__icon">
@@ -52,8 +85,11 @@ function FacilityStatus() {
           data-testid="time-left"
         >
           {formatClock(timeLeft)}
+          <ClockNews />
         </div>
-        <div className="gh-status__label">{t('game.timeRemaining')}</div>
+        <div className="gh-status__label">
+          {t(practice ? 'game.practice.time' : 'game.timeRemaining')}
+        </div>
         <div
           className={`gh-flood${water >= 60 ? ' gh-flood--high' : ''}`}
           role="meter"
@@ -75,7 +111,7 @@ function FacilityStatus() {
   );
 }
 
-/** The next useful step of the objective the team is on. */
+/** The next useful step of an objective, or nothing while it can't be worked on. */
 function hint(view: GameView, objective: Objective, sessionId: string | null): MessageKey | null {
   if (objective === 'power') {
     if (view.fuse === 'world') return 'game.hint.findFuse';
@@ -84,32 +120,37 @@ function hint(view: GameView, objective: Objective, sessionId: string | null): M
     }
     if (view.generator === 'tripped') return 'game.hint.tripped';
     if (view.generator === 'starting') return 'game.hint.starting';
-    return 'game.hint.sequence';
+    return view.setup?.start === 'manual' ? 'game.hint.manual' : 'game.hint.sequence';
   }
-  if (objective === 'pumps') return 'game.hint.pumps';
-  if (objective === 'exit') return 'game.hint.exit';
-  return 'game.hint.evacuate';
+  if (objective === 'relays') {
+    return view.relaysLocked ? 'game.hint.relaysLocked' : 'game.hint.relays';
+  }
+  if (objective === 'pumps') {
+    if (view.pump === 'noPower') return 'game.hint.pumpsPower';
+    return view.solo ? 'game.hint.pumpsSolo' : 'game.hint.pumps';
+  }
+  if (objective === 'exit') return view.exit === 'ready' ? 'game.hint.exit' : null;
+  return view.exit === 'open' ? 'game.hint.evacuate' : null;
 }
 
-/** Top-right: the four objectives, with a hint on the current one. */
+/** Top-right: the objectives. Several can be worked on at once, and each of those has a hint. */
 function Objectives() {
   const t = useT();
   const view = useGameStore((s) => s.view);
   const sessionId = useRoomStore((s) => s.sessionId);
   const done = objectivesDone(view);
-  const current = OBJECTIVES.find((id) => !done[id]);
   return (
     <section className="gh-objectives" data-testid="objectives">
       <h2>{t('game.objectives')}</h2>
       <ul>
         {OBJECTIVES.map((id) => {
-          const key = id === current ? hint(view, id, sessionId) : null;
+          const key = done[id] ? null : hint(view, id, sessionId);
           return (
             <li
               key={id}
               data-objective={id}
               data-done={done[id]}
-              className={id === current ? 'gh-objectives__current' : undefined}
+              className={key ? 'gh-objectives__current' : undefined}
             >
               <span className="gh-objectives__box">
                 {done[id] && <Icon name="check" size={13} />}
@@ -126,35 +167,62 @@ function Objectives() {
   );
 }
 
+/** The colour in a label like "switch.red": shown with its shape. */
+function colorOf(label: InteractionLabel): PuzzleColor | null {
+  const [what, color] = label.split('.');
+  return what === 'switch' || what === 'start' ? (color as PuzzleColor) : null;
+}
+
+/** While wheel and pump switch are held: is the other one held too, and for how long already? */
+function HoldProgress() {
+  const t = useT();
+  const holding = useHoldStore((s) => s.holding);
+  const progress = useGameStore((s) => s.view.pumpProgress);
+  const both = useGameStore((s) => s.view.valveEngaged && s.view.panelEngaged);
+  const any = useGameStore((s) => s.view.valveEngaged || s.view.panelEngaged);
+  if (!any || (holding !== 'pump.valve' && holding !== 'pump.panel')) return null;
+  return (
+    <div className="gh-hold" data-testid="hold-progress" data-both={both}>
+      <span className="gh-hold__bar">
+        <span style={{ transform: `scaleX(${progress})` }} />
+      </span>
+      {t(both ? 'game.hold.both' : 'game.hold.waiting')}
+    </div>
+  );
+}
+
 /** Centre: crosshair, and what E does to the thing under it. */
 function Prompt() {
   const t = useT();
   const target = useTargetStore((s) => s.target);
-  const carrying = useGameStore((s) => s.view.fuse === 'carried' && s.view.fuseHolder);
   const sessionId = useRoomStore((s) => s.sessionId);
-  const mine = Boolean(carrying) && carrying === sessionId;
+  const fuel = useGameStore((s) => s.view.fuel);
+  const carrying = useGameStore(({ view }): MessageKey | null => {
+    if (view.fuse === 'carried' && view.fuseHolder === sessionId) return 'game.carrying';
+    const medkit = view.medkit === 'carried' && view.medkitHolder === sessionId;
+    return medkit ? 'game.carryingMedkit' : null;
+  });
   const offer = useStationStore((s) => s.offer);
+  const color = target && colorOf(target.label);
   return (
     <>
       <div className={`gh-cross${target ? ' gh-cross--on' : ''}`} aria-hidden="true" />
-      {target && (
+      {target && target.id !== 'worker' && (
         <div className="gh-prompt" data-testid="prompt" data-target={target.id}>
-          <kbd>E</kbd>{' '}
-          {SWITCH_COLORS.map(
-            (color) =>
-              target.label === `switch.${color}` && <SwitchShape key={color} color={color} />,
-          )}
-          {t(`game.use.${target.label}`)}
+          <kbd>E</kbd> {color && <ColorShape color={color} />}
+          {t(`game.use.${target.label}`, { fuel })}
         </div>
       )}
+      <HoldProgress />
+      <WorkerCard />
       {!target && offer && (
         <div className="gh-prompt" data-testid="prompt" data-target={`charge.${offer}`}>
           <kbd>E</kbd> {t(`game.use.charge.${offer}`)}
         </div>
       )}
-      {mine && (
+      {carrying && (
         <div className="gh-carry" data-testid="carrying">
-          {t('game.carrying')} <kbd>G</kbd> {t('game.putDown')}
+          {t(carrying)} <kbd>G</kbd> {t('game.putDown')}
         </div>
       )}
     </>
@@ -168,7 +236,8 @@ function TorchHint() {
   useEffect(() => {
     if (!stationsPowered(useGameStore.getState().view)) lightsOut('mains');
     return gameSignals.on((effect) => {
-      if (effect.kind === 'incident' && effect.incident === 'blackout') lightsOut('blackout');
+      const dark = effect.kind === 'incident' && effect.incident === 'blackout';
+      if (dark || effect.kind === 'breaker') lightsOut('blackout');
     });
   }, []);
   if (!shown) return null;
@@ -179,8 +248,14 @@ function TorchHint() {
   );
 }
 
-const NOTICE_MS = 2600;
+const NOTICE_MS = 3200;
 const CAPTION_MS = 6500;
+/** Hints from the intercom are longer, and worth reading twice. */
+const HINT_CAPTION_MS = 14_000;
+const SPEECH_MS = 9000;
+const CLOCK_MS = 6000;
+/** For the numbers in notices. */
+const NUMBERS = { lever: PRESSURE.leverSeconds, keypad: KEYPAD.lockSeconds };
 
 /** Shows `item` for a while after its id changes. */
 function useTimed<T extends { id: number }>(item: T | null, ms: number): T | null {
@@ -203,7 +278,7 @@ function Notices() {
   if (!notice) return null;
   return (
     <div key={notice.id} className="gh-notice" role="status" data-testid="notice">
-      {t(`game.notice.${notice.notice}`)}
+      {t(`game.notice.${notice.notice}`, NUMBERS)}
     </div>
   );
 }
@@ -211,15 +286,35 @@ function Notices() {
 /** Captions of the public-address system: every spoken line is also readable. */
 export function Captions() {
   const t = useT();
-  const item = useTimed(
-    useGameStore((s) => s.announcement),
-    CAPTION_MS,
-  );
+  const last = useGameStore((s) => s.announcement);
+  const item = useTimed(last, last?.line.startsWith('hint.') ? HINT_CAPTION_MS : CAPTION_MS);
   if (!item) return null;
   return (
     <div key={item.id} className="gh-caption" role="status" data-testid="announcement">
       <span className="gh-caption__tag">{t('game.publicAddress')}</span>
-      {t(`game.announce.${item.line}`)}
+      {t(`game.announce.${item.line}`, { room: item.room ? t(`sign.room.${item.room}`) : '' })}
+    </div>
+  );
+}
+
+/** What the injured worker says. Only players close by ever get it. */
+export function Subtitles() {
+  const t = useT();
+  const said = useTimed(
+    useGameStore((s) => s.speech),
+    SPEECH_MS,
+  );
+  const name = useGameStore((s) => s.view.setup?.worker.name);
+  if (!said) return null;
+  return (
+    <div
+      key={said.id}
+      className="gh-speech"
+      role="status"
+      data-testid="speech"
+      data-line={said.line}
+    >
+      <strong>{name}</strong> {t(`game.speech.${said.line}`, said.vars)}
     </div>
   );
 }
@@ -404,15 +499,16 @@ function Evacuated() {
 }
 
 /** Everything on screen during a round. The middle stays clear apart from the crosshair. */
-export function GameHud({ playing }: { playing: boolean }) {
+export function GameHud({ playing, atComputer }: { playing: boolean; atComputer: boolean }) {
   return (
-    <div className="gh" data-testid="game-hud">
+    <div className={`gh${atComputer ? ' gh--computer' : ''}`} data-testid="game-hud">
       <FacilityStatus />
       <Objectives />
       {playing && <Prompt />}
       {playing && <TorchHint />}
       <StaminaBar />
       <Notices />
+      <BotOrders active={playing} />
       <div className="gh-bottom">
         <CrewNews />
         <Evacuated />

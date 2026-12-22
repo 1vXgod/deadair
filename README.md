@@ -2,19 +2,25 @@
 
 _When everything fails, communication is survival._
 
-A first-person co-op survival game for the browser. A crew of up to 8 (20 at most) is trapped in a
-failing underground facility: restore power, restart the pumps, unlock the evacuation lift and get
-everyone out before the water or the clock wins. During a round the only way to
-talk is a walkie-talkie with a small battery.
+A first-person co-op survival game for the browser. A crew of 3 to 8 (20 at most) is trapped in a
+failing underground facility: restore power, connect the relays, bring the pumps to the right pressure,
+unlock the evacuation lift and get everyone out before the water or the clock wins. What one player needs
+to know is always somewhere else in the building, and the only way to talk during a round is a
+walkie-talkie with a small battery.
 
 React, React Three Fiber and Rapier in the browser; Fastify and Colyseus on the server; PostgreSQL;
 LiveKit for voice. See [docs/PLAN.md](docs/PLAN.md) for what comes next and
 [DEVELOPMENT.md](DEVELOPMENT.md) for the design, progress and open tasks.
 
-**Keys:** WASD to move, Shift to sprint, Space to jump, E to use, G to drop, F for the flashlight. On a
-ladder, W climbs up and S down while you face it; from above, just walk over the edge. Hold R
-to talk on the radio during a round, and V in the lobby and on the results screen. Enter opens the chat
-in the lobby.
+**Keys:** WASD to move, Shift to sprint, Space to jump, E to use, G to drop, F for the flashlight. Hold E for
+the valve wheel and the pump switch. The number keys choose what to ask the injured worker. Esc leaves the
+computer, the relay board and the code lock. On a ladder, W climbs up and S down while you face it; from
+above, just walk over the edge. Hold R to talk on the radio during a round, and V in the lobby and on the
+results screen. Enter opens the chat in the lobby.
+
+**Alone:** a round needs 3 players. **Practice** in the lobby also works alone: no clock, no flood, and a
+stand-in at the second control. A development server has test players as well: add them in the lobby and
+give them orders with B during the round. They walk, open doors and hold a control, but solve nothing.
 
 ## Run it locally
 
@@ -46,7 +52,8 @@ pnpm test:e2e             # real browsers playing complete rounds
 The browser tests need the local services. `E2E_GPU=1 E2E_CHANNEL=chrome` runs them in Chrome on the
 graphics card, which is much faster than the software rendering used by default. They start their own
 server and client on ports 3102 and 5274 with a separate database, `deadair_e2e`, which is wiped at
-the start of every run. Your accounts and a running game are not touched.
+the start of every run. Your accounts and a running game are not touched. There, one player can start a
+round, because most tests need only one or two; `E2E_MIN_PLAYERS=3` tests with the real minimum.
 
 ## Deploy
 
@@ -82,6 +89,7 @@ Environment variables (all are described in `.env.example`):
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | For SMTP                                                               |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`                | `wss://…` and its key pair; all three or none                          |
 
-Leave `RATE_LIMIT_MULTIPLIER` unset, and never run `db:seed` on a production database.
+Leave `RATE_LIMIT_MULTIPLIER`, `MIN_PLAYERS` and `ROUND_SEED` unset, and never run `db:seed` on a production
+database.
 
 A restart ends the rounds in progress. Accounts, sessions and settings are in the database.

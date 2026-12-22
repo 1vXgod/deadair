@@ -56,6 +56,8 @@ function config(databaseUrl: string, redisUrl: string | undefined): AppConfig {
       resendVerification: relaxed,
       roomJoin: relaxed,
     },
+    minPlayers: 1,
+    roundSeed: null,
     argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 },
   };
 }

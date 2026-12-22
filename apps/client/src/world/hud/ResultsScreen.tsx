@@ -5,6 +5,7 @@ import { useT } from '../../i18n';
 import { useGameStore } from '../game-store';
 import { roomConnection, useRoomStore } from '../net/room-store';
 import { formatClock } from './clock';
+import { useMissingPlayers } from './missing-players';
 import { VoiceControls } from './RoomHud';
 
 /** After a round: what was done, how long it took, and who made it out. Voice is free again. */
@@ -26,6 +27,9 @@ export function ResultsScreen({
   const won = view.phase === 'won';
   const done = objectivesDone(view);
   const amHost = players.some((p) => p.sessionId === sessionId && p.isHost);
+  const needed = useMissingPlayers();
+  /** Practice goes on alone; a round doesn't. */
+  const enough = view.practice || needed.missing === 0;
   return (
     <div
       className={`res res--${won ? 'won' : 'lost'}`}
@@ -38,11 +42,13 @@ export function ResultsScreen({
       <div className="res__panel">
         <p className="res__kicker">
           {t(
-            won
-              ? 'game.result.won'
-              : view.lossReason === 'flood'
-                ? 'game.result.flood'
-                : 'game.result.time',
+            view.practice
+              ? 'game.result.practice'
+              : won
+                ? 'game.result.won'
+                : view.lossReason === 'flood'
+                  ? 'game.result.flood'
+                  : 'game.result.time',
           )}
         </p>
         <h1 id="result-title">{t(won ? 'game.result.success' : 'game.result.lost')}</h1>
@@ -79,9 +85,16 @@ export function ResultsScreen({
         </div>
         <VoiceControls code={code} openMic={openMic} />
         <div className="res__actions">
+          {amHost && !enough && <p className="muted">{t('game.lobby.need', needed)}</p>}
           {amHost ? (
             <>
-              <Button variant="primary" size="lg" onClick={onAgain} data-testid="play-again">
+              <Button
+                variant="primary"
+                size="lg"
+                disabled={!enough}
+                onClick={onAgain}
+                data-testid="play-again"
+              >
                 {t('game.result.again')}
               </Button>
               <Button

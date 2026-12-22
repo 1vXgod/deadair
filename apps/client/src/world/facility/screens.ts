@@ -20,6 +20,7 @@ import { placeCode } from './signs';
 
 export interface Systems {
   power: boolean;
+  relays: boolean;
   pumps: boolean;
   exit: boolean;
 }
@@ -33,7 +34,7 @@ const WIDTH = 384;
 const HEIGHT = 288;
 
 export function drawScreen(kind: ScreenKind, systems: Systems, language: Language): CanvasTexture {
-  const restored = systems.power && systems.pumps;
+  const restored = systems.power && systems.relays && systems.pumps;
   const t = (key: Parameters<typeof translate>[1]) => translate(language, key).toUpperCase();
   // The map is read from close up.
   const sharp = kind === 'map' ? 2 : 1;
@@ -73,16 +74,17 @@ export function drawScreen(kind: ScreenKind, systems: Systems, language: Languag
     c.globalAlpha = 1;
   } else if (kind === 'status') {
     c.font = `800 52px ${DISPLAY_FONT}`;
-    c.fillText(t(restored ? 'screen.online' : 'screen.failure'), 30, 92, 324);
+    c.fillText(t(restored ? 'screen.online' : 'screen.failure'), 30, 82, 324);
     c.font = `600 27px ${DISPLAY_FONT}`;
     for (const [i, [name, value, ok]] of (
       [
         ['screen.power', systems.power ? 'screen.on' : 'screen.off', systems.power],
+        ['screen.relays', systems.relays ? 'screen.on' : 'screen.off', systems.relays],
         ['screen.pumps', systems.pumps ? 'screen.on' : 'screen.off', systems.pumps],
         ['screen.lift', systems.exit ? 'screen.open' : 'screen.locked', systems.exit],
       ] as const
     ).entries()) {
-      const y = 146 + i * 40;
+      const y = 130 + i * 38;
       c.fillStyle = ok ? GOOD : ALERT;
       c.textAlign = 'left';
       c.fillText(t(name), 32, y);
@@ -190,13 +192,14 @@ function drawMap(
     }
   }
   // The machines that matter: red until they work.
-  for (const [x, z, ok] of [
-    [24, 4.6, systems.power],
-    [0, 34.6, systems.pumps],
-    [0, -13, systems.exit],
+  for (const [at, x, z, ok] of [
+    [LOWER, 24, 4.6, systems.power],
+    [UPPER, 42.5, 0.6, systems.relays],
+    [LOWER, 0, 34.6, systems.pumps],
+    [LOWER, 0, -13, systems.exit],
   ] as const) {
     c.fillStyle = ok ? GOOD : ALERT;
-    c.fillRect(LOWER.x + x * SCALE - 4, LOWER.y + z * SCALE - 4, 8, 8);
+    c.fillRect(at.x + x * SCALE - 4, at.y + z * SCALE - 4, 8, 8);
   }
   // This screen.
   c.strokeStyle = '#ffffff';

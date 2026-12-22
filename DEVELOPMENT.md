@@ -13,7 +13,7 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 | 4 Generator           | Done: fuse, start-up sheet in another room, three switches                           |
 | 5 Pumps               | Done: valve and panel need two people at once, rising water                          |
 | 6 Round system        | Done: clock, flood, override, evacuation, win and loss                               |
-| 7 Multiplayer testing | Done with two browsers; not yet with 4 to 8 people                                   |
+| 7 Multiplayer testing | Done with three browsers; not yet with 4 to 8 people                                 |
 | 8 Polish              | In progress, see below                                                               |
 
 ## Design decisions
@@ -31,15 +31,32 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 - **Names.** `SECTORS` and `ROOM_PLACES` give each room its letter and floor: "B2" is Power, upper floor.
   The signs (`facility/signs.ts`) and the screens (`screens.ts`) read them from there. "Level" is only for the
   levels of a run.
-- **Colours in puzzles have shapes** (`world/switch-shapes.ts`): red triangle, yellow square, blue circle.
+- **Colours in puzzles have shapes** (`world/color-shapes.ts`): red triangle, yellow square, blue circle, white
+  diamond, green hexagon, black cross. The 16 symbols of the relays are in `world/symbols.ts`.
+- **Every round has a plan** (`apps/server/src/game/plan.ts`), made from one seed that the server logs. To play
+  that round again, start the server with `ROUND_SEED=<seed>` (browser tests: `E2E_SEED`). Before a round starts, `planProblems` proves that it can
+  be completed, without the injured worker and with the time their death costs. `nextPlan` avoids the last few.
+- **Answers stay on the server.** Only `plan.setup` is for everybody: what the machine, the walls and the
+  lockers show. The start-up sheet or manual goes to whoever holds it, a file to those at the computer once it
+  is opened, the needle to those in the switch room, and the worker's words to those near them. The client
+  sends what somebody did and hears whether it was right.
+- **Puzzles** (`apps/server/src/game/puzzles`): `manual.ts`, `relays.ts` and `shift.ts` each make a problem with
+  exactly one answer and can solve it from what players see. `files.ts` writes the seven files on the
+  computer in both languages.
+- **Tasks** plug into the round through `TaskHost` (`host.ts`): `pumps.ts` (wheel, gauge, switch, lever),
+  `terminal.ts` (the computer, one keyboard), `worker.ts` (the injured worker), `hints.ts` (the intercom).
+- **Things to work on with the mouse** (relay board, code lock, computer) lie over the running game. The server
+  opens and closes them, so a power cut also shuts the computer in front of somebody.
+- **Practice** is the same round without clock and flood, with a stand-in for the second pair of hands.
+- **Test players** (`bots.ts`) walk along `ROUTES` in `packages/shared/src/game/routes.ts`. New rooms need new
+  points there. They are off in production.
 - **The building** is put together in `facility/building.ts` from `parts.ts` (walls and trim) and `upstairs.ts`
   (the rooms of milestone 2).
 - **Other players** are drawn 100 ms in the past, up to 250 ms while the connection stutters
   (`net/interpolation.ts`). When late updates arrive, a figure hurries after them along its real way.
-- **The switch sequence is secret.** It is sent only to the player holding the sheet and is never
-  part of the synced state.
 - **Everything visible and audible is made in code**: textures, models and sound. The exceptions are
-  the breathing, all steps, the ladder and the click of the flashlight: real CC0 recordings in
+  the breathing, all steps, the ladder, the click of the flashlight and the calls of the injured worker: real
+  CC0 recordings in
   `apps/client/src/world/audio/recordings`, listed in [CREDITS.md](CREDITS.md). A file put into that
   folder is picked up by its name. Announcements use the browser's speech voices, always with captions.
 - **A fixed number of real lights** moves to the nearest fixtures, which keeps the frame cost steady.
@@ -85,11 +102,16 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 ## Tests
 
 - Browser tests start their own server and client with the database `deadair_e2e`, wiped every run
-  (`e2e/stack.ts`). They never use the database you play on. Sound is muted.
+  (`e2e/stack.ts`). They never use the database you play on. Sound is muted. One player can start a round there;
+  `E2E_MIN_PLAYERS=3` is the real minimum. `E2E_SHOTS=<folder>` keeps pictures of every stage in both languages.
+- `apps/server/test/plan.test.ts`: 1500 plans, each with one answer and a way to finish.
+  `tasks.test.ts`: tasks, computer, worker, hints and practice without a network. `team.test.ts`: who may start
+  what, and that no answer leaves the server. `bots.test.ts`: the test players.
 - `apps/server/test/round.test.ts`: rules, races, disconnects. `game-round.test.ts`: bots over the
   real network layer.
 - `apps/client/src/world/facility/reachable.test.ts`: walks the real colliders and checks that every
-  item and machine can be reached from the spawn.
+  item and machine can be reached from the spawn, and every clue on a wall can be read. `routes.test.ts`: the
+  ways of the test players are free of furniture. `texts.test.tsx`: every rule and every line, in both languages.
 - `apps/server/test/floors.test.ts`: bots on the stairs, the ladder and the railing over the network layer.
 - `walker.test.ts` walks the stairs in the real physics engine. `signs.test.ts`: every sign can be read in
   full from where people stand. `building.test.ts`: nothing of a room sticks into the next one.
@@ -97,15 +119,17 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
   way (`driver.go`, `driver.reach`), over both floors and through doors.
 - `?netsim=120,0.033` behind the address of a room (or `&netsim=`, development only) simulates a bad
   connection: 120 ms delay each way, and one message in 30 is lost and sent again.
-- `e2e/round.spec.ts`: two browsers win a round with real keys and physics. `loss.spec.ts`: a loss and
-  a reload during the round. `multiplayer.spec.ts`: rooms, chat, reconnection, kick, voice.
-  `radio.spec.ts`: talking, an empty battery and voice in the lobby, over a real LiveKit server.
-  `crash.spec.ts`: the crash screen. `sprint.spec.ts`: running empty, frame by frame, and the
-  breathing. `flashlight.spec.ts`: off at the start, the hint, the battery, and what a team mate sees.
-- `E2E_STACK=1` (2, 3, …) gives a run its own ports and database, so specs can run at the same time.
-  Two at once is comfortable (about 6 minutes for everything). Take `test` from `e2e/helpers.ts`: it
-  closes the players' pages after each test, which would otherwise go on rendering.
-  `E2E_SECOND=msedge` puts the second player of the radio and flashlight tests in Edge.
+- `e2e/round.spec.ts`: three browsers win a round with real keys and physics, with every task, the computer and
+  the injured worker. `e2e/solve.ts` works out the answers from what is on the screen, like a player.
+  `practice.spec.ts`: practice alone, and test players. `loss.spec.ts`: a loss and a reload during the round.
+  `multiplayer.spec.ts`: rooms, chat, reconnection, kick, voice. `radio.spec.ts`: talking, an empty battery and
+  voice in the lobby, over a real LiveKit server. `crash.spec.ts`: the crash screen. `sprint.spec.ts`: running
+  empty, frame by frame, and the breathing. `flashlight.spec.ts`: off at the start, the hint, the battery, and
+  what a team mate sees.
+- `E2E_STACK=1` (2, 3, …) gives a run its own ports and database, so specs can run at the same time. Two at
+  once is comfortable, but `round`, `stairs` and `sprint` measure timing: run those with nothing beside them.
+  Take `test` from `e2e/helpers.ts`: it closes the players' pages after each test, which would otherwise go on
+  rendering. `E2E_SECOND=msedge` puts the second player in Edge.
 - `/dev/sound` (development only) plays every sound situation on a floor plan, breathing included, and
   the radio down to an empty battery, for checking alone with headphones.
 - `/dev/scene?quality=low|medium|high` (development only) is the facility with a free camera.
@@ -117,7 +141,8 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 - Play with 4 to 8 people and tune the round length, water speed and incidents.
 - Measure frame rates on a weak laptop and with many players. On an RTX 4060 at 1080p an empty
   facility runs at 200 fps (the screen's limit) on Low and Medium, and at 166 fps on High.
-- Listen to the whole sound mix with headphones, now also from floor to floor (`/dev/sound`). It has only been measured, in Chrome and Firefox.
+- Listen to the whole sound mix with headphones, now also from floor to floor and with the calls of the injured
+  worker (`/dev/sound`). It has only been measured, in Chrome and Firefox.
 - Try live voice in Firefox with two people. The Firefox that comes with Playwright can't open voice
   connections on the development machine, so only Chrome and Edge are tested.
 - Have the Albanian game texts reviewed by a native speaker.

@@ -8,10 +8,8 @@ import {
   FUSE_SPOTS,
   GENERATOR_START_MS,
   GENERATOR_TRIP_MS,
-  INTERACT_POINTS,
   LOWER_FLOOR,
   PLAYER_CENTER_Y,
-  PUMP_WINDOW_MS,
   RADIO,
   roomAt,
   ROOMS,
@@ -19,106 +17,15 @@ import {
   spawnCenter,
   SPAWN_POINTS,
   STATION_SPOTS,
-  SWITCH_COLORS,
   UPPER_FLOOR,
   walkingDistance,
   WATER_START,
-  type Announcement,
-  type InteractableId,
-  type Notice,
   type Point3,
-  type SwitchColor,
-  type WorldEffect,
 } from '@deadair/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { facilityMoveError, FacilityRound, type RoundPlayer } from '../src/game/round.js';
+import { facilityMoveError } from '../src/game/round.js';
 import { stationSets } from '../src/game/stations.js';
-
-/** Deterministic random numbers (mulberry32). */
-function seeded(seed: number) {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-class Sim {
-  readonly players: RoundPlayer[] = [];
-  readonly lines: Announcement[] = [];
-  readonly effects: WorldEffect[] = [];
-  readonly notices: [string, Notice][] = [];
-  readonly documents: [string, SwitchColor[]][] = [];
-  readonly round: FacilityRound;
-  now = 1_000_000;
-
-  constructor(names: string[], seed = 1) {
-    for (const [i, id] of names.entries()) {
-      this.players.push({
-        id,
-        userId: `user-${id}`,
-        position: spawnCenter(i),
-        connected: true,
-      });
-    }
-    this.round = new FacilityRound({
-      players: () => this.players,
-      random: seeded(seed),
-      events: {
-        announce: (line) => this.lines.push(line),
-        effect: (effect) => this.effects.push(effect),
-        notice: (id, notice) => this.notices.push([id, notice]),
-        document: (id, sequence) => this.documents.push([id, sequence]),
-      },
-    });
-  }
-
-  get view() {
-    return this.round.view;
-  }
-  player(id: string) {
-    return this.players.find((p) => p.id === id)!;
-  }
-  advance(ms: number, step = 100) {
-    for (let t = 0; t < ms; t += step) {
-      this.now += step;
-      this.round.tick(this.now);
-    }
-  }
-  where(target: InteractableId): Point3 {
-    switch (target) {
-      case 'fuse':
-        return this.view.fusePosition;
-      case 'document':
-        return DOCUMENT_SPOTS[this.view.documentSpot]!;
-      default:
-        return INTERACT_POINTS[target];
-    }
-  }
-  /** Stands the player next to the target (on its floor) and presses E. */
-  use(id: string, target: InteractableId) {
-    const p = this.where(target);
-    this.player(id).position = { x: p.x, y: p.y - 0.4, z: p.z };
-    this.now += 200;
-    return this.round.interact(id, target, this.now);
-  }
-  noticesOf(id: string) {
-    return this.notices.filter(([who]) => who === id).map(([, n]) => n);
-  }
-  restorePower(id = 'a') {
-    this.use(id, 'fuse');
-    this.use(id, 'generator.fuse');
-    for (const c of this.round.secretSequence) this.use(id, `generator.${c}`);
-    this.advance(GENERATOR_START_MS + 100);
-  }
-  wrongSequence(): SwitchColor[] {
-    const right = this.round.secretSequence;
-    const last = SWITCH_COLORS.find((c) => c !== right.at(-1))!;
-    return [...right.slice(0, -1), last];
-  }
-}
+import { Sim } from './sim.js';
 
 /** The middle of a body whose feet are at (x, y, z). */
 const body = (x: number, y: number, z: number): Point3 => ({ x, y: y + PLAYER_CENTER_Y, z });
@@ -204,8 +111,8 @@ describe('generator', () => {
 
   it('shows the sequence only to the player at the document', () => {
     sim.use('b', 'document');
-    expect(sim.documents).toEqual([['b', [...sim.round.secretSequence]]]);
-    expect(sim.round.secretSequence).toHaveLength(SEQUENCE_LENGTH);
+    expect(sim.documents).toEqual([['b', { kind: 'sheet', sequence: [...sim.plan.sequence] }]]);
+    expect(sim.plan.sequence).toHaveLength(SEQUENCE_LENGTH);
     expect(JSON.stringify(sim.view)).not.toContain('sequence');
     sim.player('b').position = { x: 30, y: PLAYER_CENTER_Y, z: 5 };
     expect(sim.round.interact('b', 'document', sim.now + 500)).toBe(false);
@@ -214,7 +121,7 @@ describe('generator', () => {
   it('starts with the right sequence and restores power after spinning up', () => {
     sim.use('a', 'fuse');
     sim.use('a', 'generator.fuse');
-    for (const c of sim.round.secretSequence) sim.use('a', `generator.${c}`);
+    for (const c of sim.plan.sequence) sim.use('a', `generator.${c}`);
     expect(sim.view.generator).toBe('starting');
     expect(sim.view.pump).toBe('noPower');
     sim.advance(GENERATOR_START_MS + 100);
@@ -250,44 +157,15 @@ describe('generator', () => {
 });
 
 describe('pump', () => {
-  it('needs power first', () => {
-    sim.use('a', 'pump.valve');
-    expect(sim.noticesOf('a')).toEqual(['pump.noPower']);
-    expect(sim.view.valveEngaged).toBe(false);
-  });
-
-  it('starts when two different players act within the window, then drains the water', () => {
+  it('drains the water once it runs', () => {
     sim.restorePower();
-    sim.use('a', 'pump.valve');
-    expect(sim.view).toMatchObject({ valveEngaged: true, pump: 'standby' });
-    sim.advance(PUMP_WINDOW_MS - 1500);
-    sim.use('b', 'pump.panel');
-    expect(sim.view).toMatchObject({ pump: 'running', exit: 'ready' });
+    sim.restorePumps();
+    expect(sim.view).toMatchObject({ pump: 'running', exit: 'locked' });
     const level = sim.view.water;
     sim.advance(3000);
     expect(sim.view.water).toBeLessThan(level);
     sim.advance(60_000);
     expect(sim.view.water).toBe(0);
-  });
-
-  it('does not start when the second player is too late', () => {
-    sim.restorePower();
-    sim.use('a', 'pump.valve');
-    sim.advance(PUMP_WINDOW_MS + 200);
-    expect(sim.view.valveEngaged).toBe(false);
-    sim.use('b', 'pump.panel');
-    expect(sim.view.pump).toBe('standby');
-  });
-
-  it('refuses one player doing both while a team mate is connected, but allows it alone', () => {
-    sim.restorePower();
-    sim.use('a', 'pump.valve');
-    sim.use('a', 'pump.panel');
-    expect(sim.view.pump).toBe('standby');
-    sim.player('b').connected = false;
-    sim.use('a', 'pump.valve');
-    sim.use('a', 'pump.panel');
-    expect(sim.view.pump).toBe('running');
   });
 });
 
@@ -296,19 +174,19 @@ describe('exit', () => {
 
   function openExit() {
     sim.restorePower();
-    sim.use('a', 'pump.valve');
-    sim.use('b', 'pump.panel');
+    sim.restorePumps();
+    sim.resetRelays();
     sim.use('a', 'exit.override');
   }
 
-  it('stays locked until power and pumps are back', () => {
+  it('stays locked until power, pumps and relays are back', () => {
     sim.use('a', 'exit.override');
     expect(sim.noticesOf('a')).toEqual(['exit.systemsOffline']);
     sim.restorePower();
     sim.use('a', 'exit.override');
     expect(sim.view.exit).toBe('locked');
-    sim.use('a', 'pump.valve');
-    sim.use('b', 'pump.panel');
+    sim.restorePumps();
+    sim.resetRelays();
     expect(sim.view.exit).toBe('ready');
     sim.use('a', 'exit.override');
     expect(sim.view.exit).toBe('open');
@@ -335,12 +213,12 @@ describe('exit', () => {
   it('at time zero, half the team out is a win and nobody out is a loss', () => {
     openExit();
     sim.player('a').position = { ...out };
-    sim.advance(360_000, 500);
+    sim.advance(480_000, 500);
     expect(sim.view.phase).toBe('won');
 
     const late = new Sim(['a', 'b', 'c']);
     late.round.start(late.now);
-    late.advance(360_500, 500);
+    late.advance(480_500, 500);
     expect(late.view).toMatchObject({ phase: 'lost', lossReason: 'time', timeLeft: 0 });
   });
 });
@@ -348,8 +226,8 @@ describe('exit', () => {
 describe('time and flood', () => {
   it('counts down in whole seconds from the configured length', () => {
     sim.advance(1000);
-    expect(sim.view.timeLeft).toBe(359);
-    expect(sim.round.setRoundSeconds(480)).toBe(false); // not during a round
+    expect(sim.view.timeLeft).toBe(479);
+    expect(sim.round.setRoundSeconds(600)).toBe(false); // not during a round
   });
 
   it('floods over time and loses when the facility is under water', () => {
@@ -366,7 +244,7 @@ describe('time and flood', () => {
   });
 
   it('warns once per threshold', () => {
-    sim.advance(359_000, 500);
+    sim.advance(479_000, 500);
     expect(sim.lines.filter((l) => l === 'time.60')).toHaveLength(1);
     expect(sim.lines.filter((l) => l === 'flood.50')).toHaveLength(1);
   });
@@ -472,7 +350,7 @@ describe('incidents and rounds', () => {
   it('breaks something every now and then; a lockdown always releases the door', () => {
     const seen = new Set<string>();
     for (let seed = 1; seed < 12; seed++) {
-      const s = new Sim(['a', 'b'], seed);
+      const s = new Sim(['a', 'b'], { seed });
       s.round.start(s.now);
       s.advance(340_000, 250);
       for (const e of s.effects) if (e.kind === 'incident') seen.add(e.incident);
@@ -490,8 +368,8 @@ describe('incidents and rounds', () => {
     const layouts = new Set<string>();
     for (let i = 0; i < 12; i++) {
       if (i > 0) {
-        sim.advance(361_000, 1000);
-        expect(sim.round.start(sim.now)).toBe(true);
+        sim.advance(481_000, 1000);
+        expect(sim.round.start(sim.now)).toBeNull();
       }
       expect(sim.view).toMatchObject({
         phase: 'playing',
@@ -503,11 +381,11 @@ describe('incidents and rounds', () => {
         round: i + 1,
       });
       layouts.add(
-        `${sim.view.fusePosition.x}/${sim.view.documentSpot}/${sim.round.secretSequence.join()}`,
+        `${sim.view.fusePosition.x}/${sim.view.documentSpot}/${sim.plan.sequence.join()}`,
       );
     }
     expect(layouts.size).toBeGreaterThan(6);
-    expect(sim.round.start(sim.now)).toBe(false); // already playing
+    expect(sim.round.start(sim.now)).toBe('playing'); // already playing
   });
 
   it('ignores disconnected players and everything outside a round', () => {
@@ -579,7 +457,7 @@ describe('radio', () => {
     sim.players.push({ id: 'again', userId: 'user-a', position: { ...away }, connected: true });
     expect(battery('again')).toBe(0);
     expect(talk('again')).toBe(false);
-    seconds(400);
+    seconds(520);
     expect(sim.view.phase).toBe('lost');
     sim.round.start(sim.now);
     expect(battery('again')).toBe(30);
@@ -641,8 +519,8 @@ describe('radio', () => {
 
   it('puts the stations of each level in different rooms, a long walk apart', () => {
     for (const [level, count] of [3, 2, 2, 1, 0].entries()) {
-      const s = new Sim(['a'], level);
-      s.round.start(s.now, level + 1);
+      const s = new Sim(['a'], { seed: level });
+      s.round.start(s.now, { level: level + 1 });
       expect(s.view.stations).toHaveLength(count);
     }
     const rooms = new Set<string>();
@@ -671,7 +549,7 @@ describe('radio', () => {
   it('moves the stations from round to round', () => {
     const places = new Set<string>();
     for (let i = 0; i < 12; i++) {
-      seconds(400);
+      seconds(520);
       sim.round.start(sim.now);
       places.add(sim.view.stations.map((s) => s.spot).join());
     }
@@ -684,8 +562,8 @@ describe('radio', () => {
     sim.use('a', 'document');
     expect(sim.documents).toHaveLength(1);
     sim.restorePower('a');
-    sim.use('a', 'pump.valve');
-    sim.use('b', 'pump.panel');
+    sim.restorePumps();
+    sim.resetRelays();
     sim.use('b', 'exit.override');
     for (const p of sim.players) {
       p.position = { x: EXIT_ZONE.minX + 1, y: PLAYER_CENTER_Y, z: EXIT_ZONE.minZ + 1 };
@@ -777,7 +655,7 @@ describe('flashlight', () => {
     expect(isOn('again')).toBe(false);
     expect(left('again')).toBeCloseTo(80, 0);
     press('again', true);
-    seconds(400);
+    seconds(520);
     expect(sim.view.phase).toBe('lost');
     sim.round.start(sim.now);
     expect(isOn('again')).toBe(false);

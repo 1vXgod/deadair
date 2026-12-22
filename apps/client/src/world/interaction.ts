@@ -2,12 +2,17 @@ import {
   DOCUMENT_SPOTS,
   DOOR_IDS,
   DOORS,
+  HOLD_IDS,
   INTERACT_POINTS,
   INTERACT_RANGE,
+  roomPowered,
   shutOpenings,
+  START_BUTTONS,
   withinReach,
+  WORKER_SPOTS,
   type DoorId,
   type GameView,
+  type HoldId,
   type InteractableId,
   type Point3,
 } from '@deadair/shared';
@@ -18,6 +23,7 @@ export type InteractionLabel =
   | 'fuse.install'
   | 'fuse.missing'
   | 'document.read'
+  | 'document.manual'
   | 'door.open'
   | 'door.close'
   | 'door.locked'
@@ -26,8 +32,24 @@ export type InteractionLabel =
   | 'switch.red'
   | 'switch.yellow'
   | 'switch.blue'
+  | 'machine.fuel'
+  | 'machine.coolingOn'
+  | 'machine.coolingOff'
+  | 'start.green'
+  | 'start.white'
+  | 'start.red'
   | 'pump.valve'
+  | 'pump.left'
+  | 'pump.right'
   | 'pump.panel'
+  | 'pump.lever'
+  | 'pump.leverLocked'
+  | 'relays'
+  | 'computer'
+  | 'computer.off'
+  | 'keypad'
+  | 'medkit.take'
+  | 'worker'
   | 'exit.override';
 
 export interface Target {
@@ -35,11 +57,30 @@ export interface Target {
   label: InteractionLabel;
 }
 
+/** Used for as long as E is held, not by pressing it. */
+export function holdTarget(target: Target | null): HoldId | null {
+  return HOLD_IDS.find((id) => id === target?.id) ?? null;
+}
+
 /** How far (metres) the crosshair may be off the middle of a thing. */
 const AIM: Partial<Record<InteractableId, number>> = {
   'generator.red': 0.34,
   'generator.yellow': 0.34,
   'generator.blue': 0.34,
+  'generator.fuel': 0.27,
+  'generator.cooling': 0.24,
+  'start.green': 0.2,
+  'start.white': 0.2,
+  'start.red': 0.2,
+  'pump.valve': 0.34,
+  'pump.left': 0.3,
+  'pump.right': 0.3,
+  'pump.lever': 0.32,
+  'pump.panel': 0.4,
+  relays: 0.85,
+  keypad: 0.3,
+  medkit: 0.45,
+  worker: 0.8,
   'door.hatch': 0.75,
 };
 const AIM_DEFAULT = 0.55;
@@ -57,30 +98,41 @@ export function usable(
   const list: (Target & { at: Point3 })[] = [];
   const add = (id: InteractableId, label: InteractionLabel, at: Point3) =>
     list.push({ id, label, at });
+  const fixed = (id: keyof typeof INTERACT_POINTS, label: InteractionLabel) =>
+    add(id, label, INTERACT_POINTS[id]);
   const carrying = view.fuse === 'carried' && view.fuseHolder === sessionId;
+  const { setup } = view;
 
   if (view.fuse === 'world') add('fuse', 'fuse.take', view.fusePosition);
   const sheet = DOCUMENT_SPOTS[view.documentSpot];
-  if (sheet) add('document', 'document.read', sheet);
+  if (sheet)
+    add('document', setup?.start === 'manual' ? 'document.manual' : 'document.read', sheet);
   if (view.fuse !== 'installed') {
-    add(
-      'generator.fuse',
-      carrying ? 'fuse.install' : 'fuse.missing',
-      INTERACT_POINTS['generator.fuse'],
-    );
+    fixed('generator.fuse', carrying ? 'fuse.install' : 'fuse.missing');
   }
   if (view.generator !== 'running' && view.generator !== 'starting') {
-    for (const color of ['red', 'yellow', 'blue'] as const) {
-      add(`generator.${color}`, `switch.${color}`, INTERACT_POINTS[`generator.${color}`]);
+    if (setup?.start === 'manual') {
+      fixed('generator.fuel', 'machine.fuel');
+      fixed('generator.cooling', view.cooling ? 'machine.coolingOff' : 'machine.coolingOn');
+      for (const [id, color] of START_BUTTONS) fixed(id, `start.${color}`);
+    } else {
+      for (const color of ['red', 'yellow', 'blue'] as const) {
+        fixed(`generator.${color}`, `switch.${color}`);
+      }
     }
   }
   if (view.pump !== 'running') {
-    add('pump.valve', 'pump.valve', INTERACT_POINTS['pump.valve']);
-    add('pump.panel', 'pump.panel', INTERACT_POINTS['pump.panel']);
+    for (const id of HOLD_IDS) fixed(id, id);
+    fixed('pump.lever', view.solo ? 'pump.lever' : 'pump.leverLocked');
   }
-  if (view.exit !== 'open') {
-    add('exit.override', 'exit.override', INTERACT_POINTS['exit.override']);
+  if (!view.relays) fixed('relays', 'relays');
+  fixed('computer', roomPowered(view, 'office') ? 'computer' : 'computer.off');
+  if (view.doors.hatch !== 'open') fixed('keypad', 'keypad');
+  if (view.medkit === 'world' && setup) add('medkit', 'medkit.take', view.medkitPosition);
+  if (setup && (view.worker === 'waiting' || view.worker === 'found')) {
+    add('worker', 'worker', WORKER_SPOTS[setup.worker.spot]!);
   }
+  if (view.exit !== 'open') fixed('exit.override', 'exit.override');
   for (const door of DOOR_IDS) {
     const status = view.doors[door];
     const at = INTERACT_POINTS[`door.${door}`];

@@ -80,7 +80,10 @@ export class WalkSim {
     this.track = createTrack(start, 0);
     this.round = new FacilityRound({
       players: () => [],
-      events: { announce() {}, effect() {}, notice() {}, document() {} },
+      events: {
+        ...{ announce() {}, effect() {}, notice() {}, document() {} },
+        ...{ panel() {}, screen() {}, gauge() {}, speech() {} },
+      },
     });
     const { doors } = this.round.view;
     for (const id of Object.keys(doors) as (keyof typeof doors)[]) doors[id] = 'open';

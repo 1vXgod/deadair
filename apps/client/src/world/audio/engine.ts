@@ -486,6 +486,115 @@ class AudioEngine {
     this.tone(at, 880, 0.2, 0.12, 'square', 1, 0.14);
   }
 
+  // Knobs, buttons and keys: only heard close by.
+
+  press(where: Point3) {
+    const at = { ...where, reach: SOUND.controls };
+    this.burst(at, 'bandpass', 1_900, 0.03, 0.5, { q: 2 });
+    this.thud(at, 190, 0.18, 0.012);
+  }
+
+  /** The fuel valve moves on by one. */
+  ratchet(where: Point3) {
+    const at = { ...where, reach: SOUND.controls };
+    for (const delay of [0, 0.05, 0.11]) {
+      this.burst(at, 'bandpass', 2_600, 0.02, 0.45, { q: 3, delay });
+    }
+    this.thud(at, 140, 0.25, 0.11);
+  }
+
+  /** The lever locks the valve wheel. */
+  wheelLock(at: Point3) {
+    this.burst(at, 'bandpass', 850, 0.12, 0.4, { q: 1.5 });
+    this.thud(at, 88, 0.6, 0.09);
+    this.clang(at, 520, 0.09, 0.35);
+  }
+
+  /** The clasps of the medkit. */
+  medkitCase(where: Point3) {
+    const at = { ...where, reach: SOUND.controls };
+    for (const delay of [0, 0.09]) this.burst(at, 'bandpass', 3_100, 0.025, 0.5, { q: 3, delay });
+    this.thud(at, 210, 0.2, 0.05);
+  }
+
+  /** The code lock: right, and the bolt moves; or wrong. */
+  codeLock(where: Point3, ok: boolean) {
+    const at = { ...where, reach: SOUND.controls };
+    if (ok) {
+      this.tone(at, 880, 0.09, 0.12, 'square');
+      this.tone(at, 1_320, 0.16, 0.12, 'square', 1, 0.1);
+      this.thud(at, 95, 0.6, 0.3);
+      return;
+    }
+    for (const delay of [0, 0.17]) this.tone(at, 230, 0.13, 0.14, 'square', 1, delay);
+  }
+
+  computer(where: Point3, what: 'key' | 'wrong' | 'open') {
+    const at = { ...where, reach: SOUND.controls };
+    if (what === 'key') {
+      this.burst(at, 'bandpass', 2_300 + Math.random() * 700, 0.022, 0.4, { q: 1.6 });
+    } else if (what === 'wrong') {
+      for (const delay of [0, 0.15]) this.tone(at, 310, 0.11, 0.11, 'square', 1, delay);
+    } else {
+      for (const [i, note] of [523, 659, 784].entries()) {
+        this.tone(at, note, 0.16, 0.09, 'triangle', 1, i * 0.09);
+      }
+    }
+  }
+
+  // Failures: heard far away.
+
+  /** A short circuit in the switchboard. */
+  bang(where: Point3) {
+    const at = { ...where, reach: SOUND.loud };
+    this.thud(at, 52, 1);
+    this.burst(at, 'highpass', 1_600, 0.16, 0.9);
+    this.burst(at, 'bandpass', 700, 0.5, 0.6, { slide: 0.4 });
+    for (let i = 0; i < 6; i++) {
+      this.burst(at, 'highpass', 4_000, 0.04, 0.35, { delay: 0.2 + Math.random() * 0.7 });
+    }
+  }
+
+  /** The breaker behind the relays: it takes the power of the sector with it. */
+  breaker(where: Point3) {
+    const at = { ...where, reach: SOUND.loud };
+    this.thud(at, 64, 1);
+    this.clang(at, 240, 0.3, 0.7);
+    this.burst(at, 'highpass', 2_400, 0.12, 0.6);
+    this.tone(at, 170, 1.5, 0.3, 'sawtooth', 0.18, 0.08);
+  }
+
+  /** ...and gives it back. */
+  breakerOn(where: Point3) {
+    const at = { ...where, reach: SOUND.loud };
+    this.thud(at, 78, 0.8);
+    this.clang(at, 300, 0.16, 0.4);
+    this.tone(at, 60, 0.9, 0.2, 'sawtooth', 2.4, 0.06);
+  }
+
+  /** Water shoots out of a pipe. */
+  pipeBurst(where: Point3) {
+    const at = { ...where, reach: SOUND.loud };
+    this.thud(at, 58, 1);
+    this.clang(at, 330, 0.3, 0.5);
+    this.burst(at, 'bandpass', 1_500, 5.5, 0.55, { q: 0.5, slide: 0.5, attack: 0.03 });
+    this.burst(at, 'highpass', 3_400, 3.8, 0.3, { slide: 0.6, attack: 0.03 });
+  }
+
+  /** The injured worker: a call that carries, or a groan. */
+  worker(where: Point3, what: 'call' | 'groan') {
+    const at = { ...where, reach: SOUND.calls };
+    if (what === 'call') this.sample(at, 'help', 1);
+    else this.sample(at, 'groan', 0.7);
+  }
+
+  /** The clock was moved forwards or back. */
+  clockMoved(better: boolean) {
+    const [first, second] = better ? [660, 990] : [440, 294];
+    this.tone(null, first, 0.13, 0.08, 'triangle');
+    this.tone(null, second, 0.3, 0.08, 'triangle', 1, 0.14);
+  }
+
   denied() {
     this.tone(null, 190, 0.13, 0.1, 'square');
     this.tone(null, 160, 0.2, 0.1, 'square', 1, 0.15);

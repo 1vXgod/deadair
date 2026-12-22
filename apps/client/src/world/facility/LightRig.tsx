@@ -1,4 +1,4 @@
-import { roomAt, type GameView, type RoomId } from '@deadair/shared';
+import { roomAt, roomPowered, type GameView, type RoomId } from '@deadair/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import {
@@ -106,7 +106,7 @@ function isOn(f: Fixture, powered: boolean, blackout: boolean): boolean {
 
 /** Brightness of a fixture right now, 0…1, including flicker, beacons and blackouts. */
 function level(f: Fixture, index: number, time: number, view: GameView, blackout: boolean): number {
-  const powered = view.generator === 'running';
+  const powered = roomPowered(view, f.room);
   if (!isOn(f, powered, blackout)) return 0;
   if (blackout && f.backup) return f.backup / f.intensity;
   let v = 1;
@@ -205,10 +205,10 @@ class Rig {
 
   update(delta: number, time: number, camera: Object3D) {
     const view = useGameStore.getState().view;
-    const powered = view.generator === 'running';
     const blackout = activeIncident('blackout');
     const eye = camera.position;
     const room = roomAt(eye, 0.3) ?? 'hall';
+    const powered = roomPowered(view, room);
     for (const [i, f] of FIXTURES.entries()) this.levels[i] = level(f, i, time, view, blackout);
 
     for (const [k, i] of this.lensIndex.entries()) {
@@ -228,7 +228,7 @@ class Rig {
     this.assignTimer -= delta;
     if (this.assignTimer <= 0) {
       this.assignTimer = 0.2;
-      this.assign(eye, room, powered, blackout);
+      this.assign(eye, room, view, blackout);
     }
     const fade = this.ready ? delta * 6 : 1;
     for (const slot of this.pool) this.drive(slot, fade, 1);
@@ -276,10 +276,12 @@ class Rig {
     light.intensity = MathUtils.lerp(light.intensity, wanted, Math.min(1, fade * 2.5));
   }
 
-  private assign(eye: Vector3, room: RoomId, powered: boolean, blackout: boolean) {
+  private assign(eye: Vector3, room: RoomId, view: GameView, blackout: boolean) {
     const near = NEIGHBOURS[room];
     const ranked = FIXTURES.map((f, i) => {
-      if (!isOn(f, powered, blackout) || !near.includes(f.room)) return { i, score: 0 };
+      if (!near.includes(f.room) || !isOn(f, roomPowered(view, f.room), blackout)) {
+        return { i, score: 0 };
+      }
       const d = Math.hypot(eye.x - f.position[0], eye.y - f.position[1], eye.z - f.position[2]);
       const here = spaceOf(f.room) === spaceOf(room) ? 3 : 1;
       return { i, score: (here * Math.sqrt(f.intensity)) / (6 + d) };

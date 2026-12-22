@@ -94,6 +94,55 @@ export async function waitForRoom(page: Page) {
   await expect(world).toHaveAttribute('data-net', 'connected', { timeout: 20_000 });
 }
 
+/** The first player opens a room, the others come in with its code. Returns the code. */
+export async function gather(name: string, host: Page, ...others: Page[]): Promise<string> {
+  await host.goto('/online');
+  await host.getByTestId('create-name').fill(name);
+  await host.getByTestId('create-submit').click();
+  await waitForRoom(host);
+  const code = (await host.getByTestId('room-code').textContent())!.trim();
+  await Promise.all(
+    others.map((page) => page.goto(`/play?room=${code}`).then(() => waitForRoom(page))),
+  );
+  return code;
+}
+
+/** `E2E_QUALITY=high`: pictures worth looking at, on a computer that can draw them. */
+export async function setQuality(...pages: Page[]) {
+  if (!process.env.E2E_QUALITY) return;
+  for (const page of pages) {
+    const { origin } = new URL(page.url());
+    await page.request.patch(`${origin}/api/settings`, {
+      data: { graphicsQuality: process.env.E2E_QUALITY },
+      headers: { Origin: origin },
+    });
+  }
+}
+
+/** With `E2E_SHOTS` set to a folder: pictures of the page there, in English and in Albanian. */
+export async function picture(page: Page, name: string) {
+  const folder = process.env.E2E_SHOTS;
+  if (!folder) return;
+  const speak = (language: 'en' | 'sq') =>
+    page.evaluate(
+      async ([file, language]) => {
+        const { useSettingsStore } = (await import(file)) as {
+          useSettingsStore: { setState(state: { language: string }): void };
+        };
+        useSettingsStore.setState({ language });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      },
+      ['/src/stores/settings.ts', language] as const,
+    );
+  for (const [language, ending] of [
+    ['sq', '-sq'],
+    ['en', ''],
+  ] as const) {
+    await speak(language);
+    await page.screenshot({ path: `${folder}/${name}${ending}.jpg`, type: 'jpeg', quality: 88 });
+  }
+}
+
 export async function enterPlay(page: Page) {
   await page.getByTestId('click-to-play').click();
   await expect(page.getByTestId('world')).toHaveAttribute('data-mode', 'playing');

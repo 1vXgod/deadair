@@ -4,7 +4,7 @@ import {
   STATION_SPOTS,
   stationCount,
   stationNear,
-  stationsPowered,
+  stationPowered,
   walkingDistance,
   type Device,
   type GameView,
@@ -54,7 +54,7 @@ export class ChargingStations {
   choose(player: RoundPlayer, device: Device): void {
     if (this.view.phase !== 'playing' || !player.connected) return;
     const station = stationNear(this.view.stations, player.position);
-    if (!station || !stationsPowered(this.view)) return;
+    if (!station || !stationPowered(this.view, station)) return;
     if (station.user !== '' && station.user !== player.id) return;
     if (this.devices[device].batteries.level(player) >= 1) return;
     this.devices[device].putAway?.(player);
@@ -63,9 +63,11 @@ export class ChargingStations {
   }
 
   tick(elapsed: number, players: Iterable<RoundPlayer>): void {
-    const present = stationsPowered(this.view) ? [...players].filter((p) => p.connected) : [];
+    const present = [...players].filter((p) => p.connected);
     for (const station of this.view.stations) {
-      const here = present.filter((p) => stationNear([station], p.position) !== undefined);
+      const here = stationPowered(this.view, station)
+        ? present.filter((p) => stationNear([station], p.position) !== undefined)
+        : [];
       const first = here.find((p) => p.id === station.user && this.next(p));
       const user = first ?? here.find((p) => this.next(p));
       this.seat(station, user);

@@ -1,20 +1,26 @@
 import { Room, ServerError, type AuthContext, type Client, type Deferred } from '@colyseus/core';
 import {
+  botMessageSchema,
   chargeMessageSchema,
   chatMessageSchema,
+  computerMessageSchema,
   dequantizePosition,
   dequantizeYaw,
   emptyMessageSchema,
   flashlightMessageSchema,
   GAME_EVENTS,
   GAME_MESSAGES,
+  holdMessageSchema,
   interactMessageSchema,
+  keypadMessageSchema,
   moveMessageSchema,
   MOVEMENT_STATES,
   muteMessageSchema,
   NETWORK_TICK_HZ,
   quantizePosition,
+  quantizeYaw,
   readyMessageSchema,
+  relaysMessageSchema,
   ROOM_CLOSE_CODES,
   ROOM_EVENTS,
   ROOM_MESSAGES,
@@ -23,15 +29,20 @@ import {
   LOBBY_POINTS,
   SPAWN_POINTS,
   spawnCenter,
+  startMessageSchema,
   radioMessageSchema,
   voiceMessageSchema,
   targetMessageSchema,
+  workerMessageSchema,
+  type BotOrder,
   type ChatEntry,
   type RoomErrorCode,
   type SystemChatEvent,
 } from '@deadair/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { z } from 'zod';
+import { BotCrew } from '../game/bots.js';
+import { seedsFrom } from '../game/random.js';
 import { syncGameState } from '../game/game-state.js';
 import { facilityMoveError, FacilityRound, type RoundPlayer } from '../game/round.js';
 import type { RoomService } from '../rooms/service.js';
@@ -74,6 +85,12 @@ export interface WorldRoomDeps {
   timing: WorldRoomTiming;
   /** Presence channel carrying block/unblock events to every room. */
   blocksChannel: string;
+  /** Players needed to start a round. */
+  minPlayers: number;
+  /** Every room starts with the round of this seed. Never on a public server. */
+  roundSeed: number | null;
+  /** Bots for testing alone. Never on a public server. */
+  bots: boolean;
 }
 
 export interface WorldRoomCreateOptions {
@@ -127,16 +144,24 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     private disposeTimer: { clear(): void } | undefined;
     private voiceGate: VoiceGate | undefined;
     /** The game itself. The room only carries requests in and state/events out. */
-    readonly round = new FacilityRound({
+    readonly round: FacilityRound = new FacilityRound({
+      minPlayers: deps.minPlayers,
+      botsAllowed: deps.bots,
+      ...(deps.roundSeed !== null && { seed: seedsFrom(deps.roundSeed) }),
       players: () => this.roundPlayers(),
       events: {
-        announce: (line) => this.broadcast(GAME_EVENTS.announce, { line }),
+        announce: (line, room) =>
+          this.broadcast(GAME_EVENTS.announce, room ? { line, room } : { line }),
         effect: (effect) => this.broadcast(GAME_EVENTS.effect, effect),
         notice: (id, notice) => this.clients.getById(id)?.send(GAME_EVENTS.notice, { notice }),
-        document: (id, sequence) =>
-          this.clients.getById(id)?.send(GAME_EVENTS.document, { sequence }),
+        document: (id, document) => this.clients.getById(id)?.send(GAME_EVENTS.document, document),
+        panel: (id, panel) => this.clients.getById(id)?.send(GAME_EVENTS.panel, { panel }),
+        screen: (id, screen) => this.clients.getById(id)?.send(GAME_EVENTS.screen, { screen }),
+        gauge: (id, value) => this.clients.getById(id)?.send(GAME_EVENTS.gauge, { value }),
+        speech: (id, speech) => this.clients.getById(id)?.send(GAME_EVENTS.speech, speech),
       },
     });
+    private readonly crew = new BotCrew(this.round);
     private onBlockEvent = (event: BlockEvent) => this.applyBlock(event);
 
     static override async onAuth(_token: string, _options: unknown, context: AuthContext) {
@@ -180,12 +205,13 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         this.hostAction(client, sessionId, () => this.makeHost(sessionId)),
       );
 
-      this.handle(GAME_MESSAGES.start, emptyMessageSchema, (client) =>
-        this.hostOnly(client, () => this.startRound()),
+      this.handle(GAME_MESSAGES.start, startMessageSchema, (client, { practice }) =>
+        this.hostOnly(client, () => this.startRound(client, practice === true)),
       );
       this.handle(GAME_MESSAGES.toLobby, emptyMessageSchema, (client) =>
         this.hostOnly(client, () => {
-          if (this.round.view.phase !== 'playing' && this.round.toLobby()) {
+          const { phase, practice } = this.round.view;
+          if ((phase !== 'playing' || practice) && this.round.toLobby()) {
             this.clearReady();
             this.gatherPlayers('lobby');
           }
@@ -224,6 +250,37 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         if (player) this.round.stations.choose(player, device);
         this.syncGame();
       });
+      this.handle(GAME_MESSAGES.hold, holdMessageSchema, (client, { target }) => {
+        this.round.hold(client.sessionId, target);
+        this.syncGame();
+      });
+      this.handle(GAME_MESSAGES.relays, relaysMessageSchema, (client, { picks }) => {
+        this.round.connectRelays(client.sessionId, picks, Date.now());
+        this.syncGame();
+      });
+      this.handle(GAME_MESSAGES.keypad, keypadMessageSchema, (client, { code }) => {
+        this.round.enterCode(client.sessionId, code, Date.now());
+        this.syncGame();
+      });
+      this.handle(GAME_MESSAGES.computer, computerMessageSchema, (client, action) => {
+        this.round.useComputer(client.sessionId, action, Date.now());
+        this.syncGame();
+      });
+      this.handle(GAME_MESSAGES.worker, workerMessageSchema, (client, { action }) => {
+        this.round.askWorker(client.sessionId, action);
+        this.syncGame();
+      });
+      if (deps.bots) {
+        this.handle(GAME_MESSAGES.bot, botMessageSchema, (client, { order }) =>
+          this.hostOnly(client, () => this.orderBots(order)),
+        );
+        let last = Date.now();
+        this.clock.setInterval(() => {
+          const now = Date.now();
+          this.moveBots(now, Math.min(0.2, (now - last) / 1000));
+          last = now;
+        }, 1000 / NETWORK_TICK_HZ);
+      }
       this.syncGame();
       this.clock.setInterval(() => {
         if (this.round.view.phase === 'playing') this.tickRound();
@@ -232,7 +289,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
       await this.presence.subscribe(deps.blocksChannel, this.onBlockEvent);
       this.clock.setInterval(() => {
-        if (this.state.players.size > 0) void this.safely(rooms.touch(this.roomId), 'touch');
+        if (this.members.size > 0) void this.safely(rooms.touch(this.roomId), 'touch');
       }, timing.touchIntervalMs);
       this.scheduleDispose();
     }
@@ -499,6 +556,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     }
 
     private async kick(host: Client, sessionId: string) {
+      if (this.crew.has(sessionId)) return this.dismissBot(sessionId);
       const target = this.state.players.get(sessionId);
       const hostPlayer = this.state.players.get(host.sessionId);
       if (!target || !hostPlayer) return;
@@ -511,7 +569,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
     private setMuted(sessionId: string, muted: boolean) {
       const target = this.state.players.get(sessionId);
-      if (!target) return;
+      if (!target || !this.members.has(sessionId)) return;
       target.muted = muted;
       if (muted) {
         setLoudness(target, 0);
@@ -533,7 +591,8 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
     private syncVoice() {
       const now = Date.now();
-      for (const player of this.state.players.values()) {
+      for (const [sessionId, player] of this.state.players) {
+        if (!this.members.has(sessionId)) continue;
         this.voiceGate?.set(player.userId, this.voiceAccess(player), now);
       }
     }
@@ -546,7 +605,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
     private makeHost(sessionId: string) {
       const target = this.state.players.get(sessionId);
-      if (!target) return;
+      if (!target || !this.members.has(sessionId)) return;
       for (const player of this.state.players.values()) player.isHost = false;
       target.isHost = true;
       void this.safely(rooms.setHost(this.roomId, target.userId), 'setHost');
@@ -555,9 +614,11 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
     /** Host passes to the longest-present connected player (or anyone left). */
     private migrateHost() {
-      const candidates = [...this.state.players.entries()].sort(
-        ([a], [b]) => (this.members.get(a)?.joinedAt ?? 0) - (this.members.get(b)?.joinedAt ?? 0),
-      );
+      const candidates = [...this.state.players.entries()]
+        .filter(([id]) => this.members.has(id))
+        .sort(
+          ([a], [b]) => (this.members.get(a)?.joinedAt ?? 0) - (this.members.get(b)?.joinedAt ?? 0),
+        );
       const next = candidates.find(([, p]) => p.connected) ?? candidates[0];
       if (next) this.makeHost(next[0]);
     }
@@ -589,7 +650,10 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       this.members.delete(sessionId);
       this.chatLimiter.delete(sessionId);
       // An empty facility does not keep playing by itself.
-      if (this.state.players.size === 0) this.round.toLobby();
+      if (this.members.size === 0) {
+        for (const { id } of [...this.crew.all]) this.dismissBot(id);
+        this.round.toLobby();
+      }
       this.syncGame();
     }
 
@@ -611,11 +675,15 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         const player = this.roundPlayer(id);
         if (player) yield player;
       }
+      yield* this.crew.players();
     }
 
     /** First spawn point nobody is standing on. */
     private freeSpawn() {
-      const taken = [...this.members.values()].map((m) => m.track.position);
+      const taken = [
+        ...[...this.members.values()].map((m) => m.track.position),
+        ...this.crew.all.map((bot) => bot.position),
+      ];
       const points = this.round.view.phase === 'lobby' ? LOBBY_POINTS : SPAWN_POINTS;
       for (let i = 0; i < points.length; i++) {
         const spot = spawnCenter(i, points);
@@ -627,6 +695,8 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     /** Puts everyone on a spawn point of their own. */
     private gatherPlayers(reason: 'round_start' | 'lobby') {
       const now = Date.now();
+      this.crew.gather(reason === 'lobby' ? 'lobby' : 'round', this.members.size);
+      this.showBots();
       let index = 0;
       for (const [sessionId, member] of this.members) {
         const spawn = spawnCenter(index++, reason === 'lobby' ? LOBBY_POINTS : SPAWN_POINTS);
@@ -646,9 +716,65 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       }
     }
 
-    private startRound() {
+    // -----------------------------------------------------------------------
+    // Bots (development only)
+    // -----------------------------------------------------------------------
+
+    private orderBots(order: BotOrder) {
+      if (order === 'add') {
+        if (this.round.view.phase === 'playing') return;
+        const bot = this.crew.add(this.members.size);
+        if (!bot) return;
+        const player = new PlayerState();
+        Object.assign(player, {
+          ...{ userId: bot.id, displayName: bot.name, yaw: 0, state: 0, ready: true },
+          ...{ isHost: false, muted: false, speaking: false, loudness: 0, connected: true },
+          ...{ battery: 100, radioOn: true, stamina: 100, exhausted: false },
+          ...{ flashlight: false, lightBattery: 100, escaped: false },
+        });
+        this.state.players.set(bot.id, player);
+        this.showBots();
+      } else if (order === 'remove') this.dismissBot();
+      else this.crew.order(order);
+      this.syncGame();
+    }
+
+    private dismissBot(id?: string) {
+      const gone = this.crew.remove(id);
+      if (gone) this.state.players.delete(gone);
+    }
+
+    private moveBots(now: number, elapsed: number) {
+      if (this.crew.all.length === 0) return;
+      const host = [...this.members.keys()].find((id) => this.state.players.get(id)?.isHost);
+      this.crew.tick(now, elapsed, host === undefined ? undefined : this.roundPlayer(host));
+      this.showBots();
+    }
+
+    private showBots() {
+      for (const bot of this.crew.all) {
+        const player = this.state.players.get(bot.id);
+        if (!player) continue;
+        player.x = quantizePosition(bot.position.x);
+        player.y = quantizePosition(bot.position.y);
+        player.z = quantizePosition(bot.position.z);
+        player.yaw = quantizeYaw(bot.facing);
+        player.state = STATE_INDEX.get(bot.state) ?? 0;
+        player.escaped = this.round.view.phase !== 'lobby' && this.round.isOut(bot.position);
+      }
+    }
+
+    private startRound(host: Client, practice: boolean) {
       const now = Date.now();
-      if (!this.round.start(now)) return;
+      const problem = this.round.start(now, { practice });
+      if (problem === 'tooFew') return this.sendError(host, 'too_few_players');
+      if (problem) return;
+      const { seed, setup } = this.round.plan;
+      // With the seed a round can be played again exactly as it was.
+      log.info(
+        { roomId: this.roomId, round: this.round.view.round, seed, start: setup.start, practice },
+        'round started',
+      );
       this.gatherPlayers('round_start');
       this.clearReady();
       this.syncGame();
@@ -671,7 +797,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     }
 
     private clearReady() {
-      for (const player of this.state.players.values()) player.ready = false;
+      for (const [id, player] of this.state.players) player.ready = this.crew.has(id);
     }
 
     private syncGame() {
@@ -687,10 +813,10 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     }
 
     private scheduleDispose() {
-      if (this.state.players.size > 0 || this.disposeTimer) return;
+      if (this.members.size > 0 || this.disposeTimer) return;
       this.disposeTimer = this.clock.setTimeout(() => {
         this.disposeTimer = undefined;
-        if (this.state.players.size > 0) return;
+        if (this.members.size > 0) return;
         // A seat handed out but not yet taken, or a client still inside onJoin (it is
         // in `clients` before its player is in the state): wait. Unclaimed reservations
         // expire on their own, so this cannot loop forever.

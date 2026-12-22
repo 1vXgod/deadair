@@ -21,18 +21,26 @@ import {
   dequantizePosition,
   floorHeight,
   walkSpeed,
+  type Announcement,
+  type DocumentPayload,
   type DoorId,
+  type HoldId,
   type InteractableId,
   type MovementState,
   type Notice,
+  type PanelId,
   type Point3,
-  type SwitchColor,
+  type RoundSetup,
+  type ScreenPayload,
+  type Speech,
 } from '@deadair/shared';
+import { createTrack, type MovementTrack } from '../src/realtime/movement.js';
 import type { TestContext } from './helpers.js';
 import {
   createRoom,
   joinRoom,
   q,
+  serverRoom,
   sleep,
   verifiedAccount,
   waitFor,
@@ -41,6 +49,9 @@ import {
 
 export interface GameFields extends Record<(typeof DOOR_FIELDS)[DoorId], number> {
   phase: number;
+  practice: boolean;
+  minPlayers: number;
+  setup: string;
   timeLeft: number;
   water: number;
   fuse: number;
@@ -50,7 +61,13 @@ export interface GameFields extends Record<(typeof DOOR_FIELDS)[DoorId], number>
   fuseZ: number;
   documentSpot: number;
   generator: number;
+  fuel: number;
+  cooling: boolean;
   pump: number;
+  valveEngaged: boolean;
+  panelEngaged: boolean;
+  relays: boolean;
+  computer: number;
   exit: number;
   round: number;
   radioSpeaker: string;
@@ -62,7 +79,12 @@ const TICK = 1 / NETWORK_TICK_HZ;
 export class Bot {
   position: Point3 = { x: 0, y: 0, z: 0 };
   readonly notices: Notice[] = [];
-  sequence: SwitchColor[] | null = null;
+  readonly lines: Announcement[] = [];
+  document: DocumentPayload | null = null;
+  panel: PanelId | null = null;
+  screen: ScreenPayload | null = null;
+  gauge: number | null = null;
+  readonly speech: Speech[] = [];
   readonly stamina = freshStamina();
   /** Delay of the next message in milliseconds, to play a bad connection. The order stays. */
   lag: (() => number) | null = null;
@@ -73,10 +95,24 @@ export class Bot {
     joined.room.onMessage(GAME_EVENTS.notice, (m: { notice: Notice }) => {
       this.notices.push(m.notice);
     });
-    joined.room.onMessage(GAME_EVENTS.document, (m: { sequence: SwitchColor[] }) => {
-      this.sequence = m.sequence;
+    joined.room.onMessage(GAME_EVENTS.document, (m: DocumentPayload) => {
+      this.document = m;
     });
-    joined.room.onMessage(GAME_EVENTS.announce, () => {});
+    joined.room.onMessage(GAME_EVENTS.announce, (m: { line: Announcement }) => {
+      this.lines.push(m.line);
+    });
+    joined.room.onMessage(GAME_EVENTS.panel, (m: { panel: PanelId | null }) => {
+      this.panel = m.panel;
+    });
+    joined.room.onMessage(GAME_EVENTS.screen, (m: { screen: ScreenPayload | null }) => {
+      this.screen = m.screen;
+    });
+    joined.room.onMessage(GAME_EVENTS.gauge, (m: { value: number }) => {
+      this.gauge = m.value;
+    });
+    joined.room.onMessage(GAME_EVENTS.speech, (m: Speech) => {
+      this.speech.push(m);
+    });
     joined.room.onMessage(GAME_EVENTS.effect, () => {});
     this.resync();
   }
@@ -85,6 +121,10 @@ export class Bot {
   }
   get game(): GameFields {
     return (this.joined.room.state as unknown as { game: GameFields }).game;
+  }
+  /** What everybody can see on the machines and walls. */
+  get setup(): RoundSetup {
+    return JSON.parse(this.game.setup) as RoundSetup;
   }
   resync() {
     const me = this.joined.room.state.players.get(this.id)!;
@@ -183,6 +223,9 @@ export class Bot {
     this.send(GAME_MESSAGES.interact, { target });
     await sleep(230);
   }
+  hold(target: HoldId | null) {
+    this.send(GAME_MESSAGES.hold, { target });
+  }
 }
 
 const connected: Joined[] = [];
@@ -206,8 +249,19 @@ export async function team(ctx: TestContext, endpoint: string, size: number) {
   return { room, bots };
 }
 
-export async function start(bots: Bot[]) {
-  bots[0]!.send(GAME_MESSAGES.start);
+/** Puts a player somewhere without the way there (feet on `floor`). */
+export function place(roomId: string, bot: Bot, x: number, floor: number, z: number) {
+  const server = serverRoom(roomId);
+  const { members } = server as unknown as { members: Map<string, { track: MovementTrack }> };
+  const position = { x, y: floor + PLAYER_CENTER_Y, z };
+  members.get(bot.id)!.track = createTrack(position, Date.now());
+  const player = server.state.players.get(bot.id)!;
+  [player.x, player.y, player.z] = [q(x), q(position.y), q(z)];
+  bot.position = { ...position };
+}
+
+export async function start(bots: Bot[], practice = false) {
+  bots[0]!.send(GAME_MESSAGES.start, practice ? { practice } : {});
   await waitFor(() => bots.every((b) => b.game.phase === GAME_PHASES.indexOf('playing')));
   for (const b of bots) b.resync();
 }

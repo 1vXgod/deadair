@@ -1,33 +1,22 @@
-import {
-  DOCUMENT_SPOTS,
-  INTERACT_POINTS,
-  LOWER_FLOOR,
-  SWITCH_COLORS,
-  type SwitchColor,
-} from '@deadair/shared';
+import { DOCUMENT_SPOTS, INTERACT_POINTS } from '@deadair/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
-import {
-  CanvasTexture,
-  type Group,
-  MathUtils,
-  type Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  SRGBColorSpace,
-} from 'three';
+import { CanvasTexture, type Group, type Mesh, MeshBasicMaterial, SRGBColorSpace } from 'three';
 import { translate, useLanguage } from '../../i18n';
 import { fallHeight, fallSeconds } from '../falling';
 import { activeIncident, useGameStore, worldFx } from '../game-store';
-import { SWITCH_SHAPES } from '../switch-shapes';
-import { SWITCH_HEX } from './decals';
 import { buildFuse } from './fuse-model';
+import { InjuredWorker } from './InjuredWorker';
 import type { Kit } from './kit';
 import { blink } from './blink';
 import { Lamp } from './Lamp';
 import { Model } from './Model';
+import { EventLight } from './EventLight';
 import { DISPLAY_FONT } from './paint';
+import { Pressure } from './Pressure';
+import { Puzzles } from './Puzzles';
 import { drawScreen, SCREEN_KINDS } from './screens';
+import { StartPanel } from './StartPanel';
 
 const view = () => useGameStore.getState().view;
 
@@ -72,103 +61,6 @@ function buildSocket(kit: Kit) {
       { sides: 6 },
     );
 }
-function buildLever(kit: Kit) {
-  kit.box('steel', '#a9afb9', [0.05, 0.3, 0.05], [0, 0.13, 0.05], { bevel: 0.012 });
-}
-function buildLeverBase(kit: Kit) {
-  kit.box('paint', '#b9bec8', [0.4, 0.62, 0.05], [0, 0, 0], { bevel: 0.014 });
-  kit.box('dark', '#15181c', [0.12, 0.4, 0.02], [0, -0.02, 0.03], { bevel: 0.004 });
-}
-
-const SWITCH_THROW_MS = 520;
-
-/** The shape that belongs to the colour, bright on black. */
-function shapeTexture(color: SwitchColor): CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  c.fillStyle = '#101317';
-  c.fillRect(0, 0, 128, 128);
-  c.beginPath();
-  const shape = SWITCH_SHAPES[color];
-  if (shape === 'circle') c.arc(64, 64, 40, 0, Math.PI * 2);
-  else for (const [x, y] of shape) c.lineTo(18 + x * 0.92, 18 + y * 0.92);
-  c.closePath();
-  c.fillStyle = SWITCH_HEX[color];
-  c.fill();
-  c.lineJoin = 'round';
-  c.lineWidth = 9;
-  c.strokeStyle = '#ffffff';
-  c.stroke();
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
-}
-
-/** Under the lever, lit from inside like the lamps next to it. */
-function SwitchTag({ color }: { color: SwitchColor }) {
-  const map = useMemo(() => shapeTexture(color), [color]);
-  useEffect(() => () => map.dispose(), [map]);
-  return (
-    <mesh position={[0, -0.46, 0.036]}>
-      <planeGeometry args={[0.25, 0.25]} />
-      <meshStandardMaterial
-        map={map}
-        roughness={0.6}
-        emissive="#ffffff"
-        emissiveMap={map}
-        emissiveIntensity={0.55}
-      />
-    </mesh>
-  );
-}
-
-function GeneratorSwitch({ color }: { color: SwitchColor }) {
-  const lever = useRef<Group>(null);
-  const p = INTERACT_POINTS[`generator.${color}`];
-  const handle = useMemo(
-    () =>
-      new MeshStandardMaterial({
-        color: SWITCH_HEX[color],
-        roughness: 0.35,
-        emissive: SWITCH_HEX[color],
-        emissiveIntensity: 0.25,
-      }),
-    [color],
-  );
-  useEffect(() => () => handle.dispose(), [handle]);
-  useFrame(() => {
-    const age = performance.now() - worldFx.switches[color];
-    // Down fast, back up slowly.
-    const t = age < 120 ? age / 120 : 1 - Math.min(1, (age - 120) / (SWITCH_THROW_MS - 120));
-    if (lever.current) lever.current.rotation.x = MathUtils.lerp(0.35, 2.3, Math.max(0, t));
-    handle.emissiveIntensity = age < SWITCH_THROW_MS ? 1.6 : 0.3;
-  });
-  return (
-    <group position={[p.x + 0.33, p.y, p.z]} rotation={[0, -Math.PI / 2, 0]}>
-      <Model build={buildLeverBase} />
-      <SwitchTag color={color} />
-      <group ref={lever} position={[0, -0.02, 0.04]}>
-        <Model build={buildLever} />
-        <mesh position={[0, 0.3, 0.05]} material={handle} castShadow>
-          <boxGeometry args={[0.2, 0.11, 0.1]} />
-        </mesh>
-      </group>
-      <Lamp
-        position={[0, 0.24, 0.035]}
-        color={SWITCH_HEX[color]}
-        scale={1.3}
-        level={(time) => {
-          const g = view().generator;
-          if (performance.now() - worldFx.switches[color] < SWITCH_THROW_MS) return 1.4;
-          return g === 'ready' ? 0.35 + 0.25 * Math.sin(time * 3) : g === 'running' ? 0.8 : 0;
-        }}
-      />
-    </group>
-  );
-}
-
 function Generator() {
   const fan = useRef<Group>(null);
   const shaft = useRef<Group>(null);
@@ -221,118 +113,6 @@ function Generator() {
           scale={1.5}
         />
       </group>
-      {SWITCH_COLORS.map((color) => (
-        <GeneratorSwitch key={color} color={color} />
-      ))}
-      {/* How many switches of the sequence are in: never whether they are right. */}
-      {[0, 1, 2, 3].map((i) => (
-        <group key={i} position={[34.07, 1.83, 0.9 + i * 0.3]} rotation={[0, -Math.PI / 2, 0]}>
-          <Lamp
-            position={[0, 0, 0]}
-            scale={1.5}
-            color={() =>
-              view().generator === 'tripped'
-                ? '#ff2a1c'
-                : view().generator === 'running'
-                  ? '#46ff8a'
-                  : '#ffb020'
-            }
-            level={(time) => {
-              const v = view();
-              if (v.generator === 'tripped') return blink(time, 5);
-              if (v.generator === 'running') return 1;
-              if (v.generator === 'starting') return blink(time + i * 0.1, 4);
-              return i < v.generatorProgress ? 1.2 : 0.04;
-            }}
-          />
-        </group>
-      ))}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Pump
-// ---------------------------------------------------------------------------
-
-function buildWheel(kit: Kit) {
-  kit.ring('paint', '#b3261c', 0.34, 0.035, [0, 0, 0]);
-  for (let i = 0; i < 3; i++)
-    kit.box('paint', '#b3261c', [0.66, 0.045, 0.035], [0, 0, 0], {
-      rotation: [0, 0, (i * Math.PI) / 3],
-    });
-  kit.cylinder('steel', '#8b9099', 0.07, 0.09, [0, 0, 0], { axis: 'z', sides: 12 });
-}
-function buildRotor(kit: Kit) {
-  kit.cylinder('steel', '#a9afb9', 0.16, 0.12, [0, 0, 0], { axis: 'z', sides: 12 });
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    kit.box('steel', '#8b9099', [0.14, 0.6, 0.05], [Math.sin(a) * 0.36, Math.cos(a) * 0.36, 0], {
-      rotation: [0, 0, -a + 0.35],
-    });
-  }
-}
-function buildPumpButton(kit: Kit) {
-  kit.box('hazard', '#ffffff', [0.36, 0.36, 0.04], [0, 0, 0], { bevel: 0.01 });
-  kit.cylinder('paint', '#1f7a43', 0.12, 0.08, [0, 0, 0.05], { axis: 'z', sides: 18 });
-}
-
-function Pump() {
-  const wheel = useRef<Group>(null);
-  const rotors = useRef<Group>(null);
-  const speed = useRef(0);
-  const turn = useRef(0);
-  useFrame((_, delta) => {
-    const v = view();
-    // The wheel spins back by itself when nobody follows up at the panel.
-    const wanted = v.pump === 'running' ? 9 : v.valveEngaged ? 5 : 0;
-    turn.current += (wanted - turn.current) * Math.min(1, delta * (v.valveEngaged ? 5 : 1.4));
-    if (wheel.current) wheel.current.rotation.z = turn.current;
-    speed.current += ((v.pump === 'running' ? 16 : 0) - speed.current) * Math.min(1, delta * 0.8);
-    for (const r of rotors.current?.children ?? []) r.rotation.z -= speed.current * delta;
-  });
-  const valve = INTERACT_POINTS['pump.valve'];
-  const panel = INTERACT_POINTS['pump.panel'];
-  const state = () =>
-    view().pump === 'running' ? '#46ff8a' : view().pump === 'standby' ? '#ffb020' : '#ff2a1c';
-  const level = (t: number) => (view().pump === 'noPower' ? blink(t, 0.7) * 0.6 : 1);
-  return (
-    <>
-      <group ref={wheel} position={[valve.x, valve.y, valve.z - 0.28]}>
-        <Model build={buildWheel} />
-      </group>
-      <Lamp
-        position={[valve.x, valve.y + 0.33, valve.z - 0.06]}
-        color={() => (view().valveEngaged ? '#46ff8a' : state())}
-        level={level}
-        scale={1.6}
-      />
-      <group ref={rotors}>
-        {[-1.7, 1.7].map((x) => (
-          <group key={x} position={[x, LOWER_FLOOR + 1.4, 33.4 - 0.47]} rotation={[0, 0, x]}>
-            <Model build={buildRotor} />
-          </group>
-        ))}
-      </group>
-      <group position={[panel.x + 0.12, panel.y, panel.z]} rotation={[0, -Math.PI / 2, 0]}>
-        <group position={[0, -0.12, 0]}>
-          <Model build={buildPumpButton} />
-          <Lamp
-            position={[0, 0, 0.1]}
-            scale={2.6}
-            color={() => (view().panelEngaged ? '#46ff8a' : state())}
-            level={(t) => (view().panelEngaged ? 1.3 : level(t) * 0.5)}
-          />
-        </group>
-        {[-0.36, -0.18, 0, 0.18, 0.36].map((x, i) => (
-          <Lamp
-            key={x}
-            position={[x, 0.28, 0]}
-            color={() => (i < 4 - view().water * 4 ? '#46ff8a' : '#ff2a1c')}
-            level={(t) => (view().pump === 'noPower' ? blink(t + i, 0.5) * 0.5 : 0.9)}
-          />
-        ))}
-      </group>
     </>
   );
 }
@@ -375,12 +155,13 @@ const SCREENS: [number, number, number, number, number, number, number, number][
 
 function Screens() {
   const power = useGameStore((s) => s.view.generator === 'running');
+  const relays = useGameStore((s) => s.view.relays);
   const pumps = useGameStore((s) => s.view.pump === 'running');
   const exit = useGameStore((s) => s.view.exit === 'open');
   const language = useLanguage();
   const textures = useMemo(
-    () => SCREEN_KINDS.map((kind) => drawScreen(kind, { power, pumps, exit }, language)),
-    [power, pumps, exit, language],
+    () => SCREEN_KINDS.map((kind) => drawScreen(kind, { power, relays, pumps, exit }, language)),
+    [power, relays, pumps, exit, language],
   );
   const materials = useMemo(
     () => textures.map((map) => new MeshBasicMaterial({ map, toneMapped: false })),
@@ -493,7 +274,6 @@ function LooseFuse() {
         <ringGeometry args={[0.24, 0.27, 32]} />
         <meshBasicMaterial color={[1.8, 1.1, 0.3]} toneMapped={false} transparent opacity={0.8} />
       </mesh>
-      <pointLight color="#ffb347" intensity={1.6} distance={2.6} />
     </group>
   );
 }
@@ -520,16 +300,18 @@ function paperTexture(title: string, subtitle: string): CanvasTexture {
   return texture;
 }
 
+/** The start-up sheet, or the manual of the machine: whichever the round has. */
 function DocumentSheet() {
+  const manual = useGameStore((s) => s.view.setup?.start === 'manual');
   const spot = useGameStore((s) => DOCUMENT_SPOTS[s.view.documentSpot] ?? DOCUMENT_SPOTS[0]!);
   const language = useLanguage();
   const texture = useMemo(
     () =>
       paperTexture(
-        translate(language, 'game.doc.title').toUpperCase(),
-        translate(language, 'screen.sequence').toUpperCase(),
+        translate(language, manual ? 'game.doc.manual' : 'game.doc.title').toUpperCase(),
+        translate(language, manual ? 'sign.start' : 'screen.sequence').toUpperCase(),
       ),
-    [language],
+    [language, manual],
   );
   useEffect(() => () => texture.dispose(), [texture]);
   return (
@@ -586,7 +368,11 @@ export function Machines() {
   return (
     <>
       <Generator />
-      <Pump />
+      <StartPanel />
+      <Pressure />
+      <Puzzles />
+      <InjuredWorker />
+      <EventLight />
       <Screens />
       <ReactorGlow />
       <LooseFuse />

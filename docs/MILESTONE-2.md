@@ -1,14 +1,14 @@
 # Milestone 2: sector plan, split tasks and puzzles
 
-Approved by the owner on 22 December 2026. **Part 2a, the two floors and the staircase, is built.** Part 2b,
-the teamwork, starts once the owner has tested 2a. The rules behind it are in [PLAN.md](PLAN.md). All values go
-into `packages/shared/src/game/balance.ts` and are easy to change.
+Approved by the owner on 22 December 2026. **Both parts are built:** 2a, the two floors and the staircase, and
+2b, the teamwork. The rules behind it are in [PLAN.md](PLAN.md). All values are in
+`packages/shared/src/game/balance.ts` and are easy to change.
 
 1. [Sector plan](#1-sector-plan)
 2. [Five split tasks](#2-five-split-tasks)
 3. [Three puzzles with solutions](#3-three-puzzles-with-solutions)
 4. [What milestone 2 builds](#4-what-milestone-2-builds)
-5. [What changes in today's game](#5-what-changes-in-todays-game)
+5. [What 2b changed](#5-what-2b-changed)
 6. [Open points](#6-open-points)
 
 ## 1 Sector plan
@@ -93,19 +93,19 @@ other, including stairs. Opening doors comes on top, about a second each.
 
 ## 2 Five split tasks
 
-Tasks 1 to 3 come with milestone 2, tasks 4 and 5 with the full map. In all of them the problem is in one
+Tasks 1 to 3 are in the game, tasks 4 and 5 come with the full map. In all of them the problem is in one
 sector and the answer in another. Without a radio every one can still be done by walking, only slower. With
 3 or 4 players two tasks run at once, with 5 to 8 players three.
 
 ### Task 1: Cold start (Power and Water)
 
-- **Problem:** generator G-01 is dead. It needs the spare fuse, as today, and then the right settings for
-  fuel, cooling and start button.
+- **Problem:** generator G-01 is dead. It needs the spare fuse, and then the right settings for fuel, cooling
+  and start button.
 - **Answer:** the manual hangs in the pump office in Water. Which rule counts depends on what the machine
   shows: cables, serial number, temperature.
 - **By radio:** one describes the machine, the other finds the rules that fit.
 - **On foot:** look at the machine, walk to the manual, walk back. 72 m each way, 14 to 18 seconds.
-- **Wrong:** a loud bang, 5% more water as today, and the starter is locked for 10 seconds.
+- **Wrong:** a loud bang, 5% more water, and the starter is locked for 10 seconds.
 - **New every round:** what the machine shows, the rules, where the manual hangs, where the fuse lies. The
   fuse can also lie upstairs, so someone has to carry it down the stairs.
 - Puzzle A below.
@@ -179,23 +179,23 @@ square, blue circle, and so on), so nobody has to tell red from green. Players n
 - serial number 7352
 - temperature 74 °C
 
-**To set:** fuel valve 1 to 6, cooling open or shut, start button green, white or red.
+**To set:** fuel valve 1 to 6, cooling on or off, start button green, white or red.
 
 **The manual says** (Water):
 
 1. Fuel valve: count the red cables and add 1.
-2. Cooling: above 60 °C open it, otherwise leave it shut.
+2. Cooling: on above 60 °C, otherwise off.
 3. Start button: green if the serial number ends in an even digit, white if it ends in an odd one. But if a
    yellow cable is right next to a black one, always press red.
 
-**Solution: valve 3, cooling open, red button.**
+**Solution: valve 3, cooling on, red button.**
 
 - Two red cables, plus 1, is 3.
-- 74 is more than 60, so the cooling is open.
+- 74 is more than 60, so the cooling is on.
 - 7352 ends in an even digit, so the button would be green. But yellow is right next to black, so it is red.
 
 There are 36 combinations. Trying them all would flood the facility first. A new round takes other cables,
-numbers and 3 of about 12 kinds of rules.
+numbers and 3 of 13 kinds of rules.
 
 ### Puzzle B: the neighbours
 
@@ -252,22 +252,21 @@ in between." That is the range for task 2: **62 to 68.**
 - The generator hall becomes two floors high. New: relay gallery (a metal grate), switch room, shift office,
   the Power stairs, the pump office and the service shaft.
 - The service shaft is a ladder from the shift office to the pump office. Its hatch is bolted on the inside:
-  whoever climbs down opens it, and it stays open for that round. 2b adds a code lock on the outside.
+  whoever climbs down opens it, and it stays open for that round. The code lock on the outside came with 2b.
 - Smooth stairs, sound between floors, falling, and the server's movement checks, all able to tell the floors
   apart. Tested with bots, and with three browsers, one of them on a bad connection.
 - Signs at every doorway and staircase. Today's control room is on the lower floor, so it is A1 for now.
 - The fuse and the start-up sheet can already lie in the new rooms. Each switch colour has its symbol.
-- Pushed on its own, so movement, sound and connection can be tried early. Then work stops until the owner has
-  tested it.
+- Pushed on its own, so movement, sound and connection could be tried early.
 
-**Part 2b: teamwork**
+**Part 2b: teamwork (built)**
 
 - Tasks 1 to 3 with puzzles A to C, different every round: a seed made and logged by the server, the last
   attempts remembered, and proof before the start that the round can be completed. All three are needed: 1 and
   3 are open from the start, 2 follows once G-01 runs.
 - One computer, as in puzzle C.
 - One injured worker, in one of six places in Power or Water: a pump technician or an electrician. Two
-  questions: one number for a task, or the code of the service shaft. Or save him with the medicine in the
+  questions: one number for a task, or the code of the service shaft. Or save him with the medkit from the
   same sector. +15 or -30 seconds, shown to everyone. He calls for help, so players can find him. The same
   clues exist elsewhere, so the round can be completed if he dies.
 - A hint over the intercom after 3 minutes without progress. It costs 15 seconds.
@@ -277,20 +276,18 @@ in between." That is the range for task 2: **62 to 68.**
 
 **Not yet:** enemies, health, the other sectors, more workers, and the lift with its countdown.
 
-## 5 What changes in today's game
+## 5 What 2b changed
 
-- **Generator:** today's start-up sheet with four switches stays, as one of two ways to start it. The other
-  one is puzzle A.
-- **Pumps:** valve and switch are in the same room today. The switch moves upstairs to the switch room.
-- **One player alone** can start the pumps today, with a longer time window. That exception goes; practice
-  mode replaces it, and the slower version when only one player is left.
-- **Fewer than 3 players** can start a round today. From 2b on they can't.
-- **The lift** needs power and pumps today. From 2b on it also needs the relays. The switch in the control
-  room stays.
-- **Round time:** 6 minutes today, 8 minutes as the new default, because there is more to do. The
-  host can still choose.
+- **Generator:** the start-up sheet with four switches stayed, as one of two ways to start it. The other one is
+  puzzle A.
+- **Pumps:** valve and switch were in the same room. The switch is now upstairs in the switch room.
+- **One player alone** could start the pumps, with a longer time window. Practice mode replaces that, and the
+  lever when only one player is left.
+- **Fewer than 3 players** can no longer start a round.
+- **The lift** needed power and pumps. Now it also needs the relays. The switch in the control room stayed.
+- **Round time:** 8 minutes as the default instead of 6, because there is more to do. The host can still choose.
 
-Nothing else is removed.
+Nothing else was removed.
 
 ## 6 Open points
 

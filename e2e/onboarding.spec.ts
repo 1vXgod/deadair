@@ -45,7 +45,7 @@ test('register, verify by email, log in and practise alone', async ({ page, brow
   await page.getByTestId('menu-join-submit').click();
   await expect(page.getByText(/Room codes are 5 letters/)).toBeVisible();
 
-  // Create a room and start alone: the canvas renders and the round runs.
+  // Create a room and practise alone: the canvas renders and the round runs, without a clock.
   await page.getByTestId('play-button').click();
   await expect(page).toHaveURL(/\/online$/);
   await page.getByTestId('create-name').fill('Practice');
@@ -53,9 +53,9 @@ test('register, verify by email, log in and practise alone', async ({ page, brow
   await waitForRoom(page);
   const world = page.getByTestId('world');
   await expect(world.locator('canvas')).toBeVisible();
-  await page.getByTestId('start-game').click();
+  await page.getByTestId('practice').click();
   await expect(page.getByTestId('game-hud')).toBeVisible();
-  await expect(page.getByTestId('time-left')).toHaveText(/^05:/);
+  await expect(page.getByTestId('time-left')).toHaveText(/^00:/);
   await expect(page.locator('[data-objective="power"]')).toHaveAttribute('data-done', 'false');
 
   const canvasSize = await world.locator('canvas').evaluate((canvas: HTMLCanvasElement) => ({

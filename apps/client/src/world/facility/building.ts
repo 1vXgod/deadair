@@ -2,6 +2,7 @@ import {
   DOORS,
   EXIT_DOOR,
   FUSE_SPOTS,
+  INTERACT_POINTS,
   LOWER_FLOOR,
   OPENINGS,
   RAMP,
@@ -10,6 +11,7 @@ import {
   type RoomId,
 } from '@deadair/shared';
 import type { BufferGeometry } from 'three';
+import { firstAidBoxes } from './first-aid';
 import { FIXTURES } from './fixtures';
 import { Kit, type BoxCollider, type Surface, type Vec } from './kit';
 import {
@@ -322,7 +324,16 @@ function generatorRoom(kit: Kit) {
   onWall(kit, 'generator', 'north', (l) => dress(kit, l, 0, r.ceiling, { every: 4, stripe }));
   onWall(kit, 'generator', 'south', (l) => dress(kit, l, 0, r.ceiling, { every: 4, stripe }));
   onWall(kit, 'generator', 'west', (l) =>
-    dress(kit, l, 0, r.ceiling, { every: 5.3, skip: [[-1.9, 1.9]], stripe }),
+    dress(kit, l, 0, r.ceiling, {
+      every: 5.3,
+      stripe,
+      // The door, the first-aid box and the place of the injured worker.
+      skip: [
+        [-1.9, 1.9],
+        [-4.9, -4.3],
+        [-7.2, -6],
+      ],
+    }),
   );
   onWall(kit, 'generator', 'east', (l) =>
     dress(kit, l, 0, r.ceiling, { every: 5.3, skip: [[-8, -5]], stripe }),
@@ -379,9 +390,9 @@ function generatorRoom(kit: Kit) {
     for (let i = 0; i < 6; i++)
       kit.box('steel', STEEL, [0.05, 0.3 + (i % 3) * 0.1, 0.03], [-1.4 + i * 0.38, 1.8, -0.08]);
   });
-  barrel(kit, YELLOW, 20.0, 0, 6.9);
-  barrel(kit, YELLOW, 20.7, 0, 7.2);
-  barrel(kit, '#7d2a22', 20.1, 0, 6.15);
+  barrel(kit, YELLOW, 24.75, 0, 7.4);
+  barrel(kit, YELLOW, 25.45, 0, 7.35);
+  barrel(kit, '#7d2a22', 32.6, 0, 7.35);
   crate(kit, '#7a4a22', 1.1, 33.9, 0, 6.9, 0.1);
   crate(kit, NAVY, 0.8, 33.95, 0.88, 6.9, -0.15);
   // Transformer in the corner by the door.
@@ -698,13 +709,19 @@ function pumpRoom(kit: Kit) {
       every: 4.5,
       stripe,
       skip: [
+        [-3.6, -3],
         [-1.9, 1.9],
         [4.3, 6.2],
       ],
     }),
   );
-  onWall(kit, 'pump', 'south', (l) => dress(kit, l, F, r.ceiling, { every: 4.5, stripe }));
-  onWall(kit, 'pump', 'west', (l) => dress(kit, l, F, r.ceiling, { every: 5.3, stripe }));
+  onWall(kit, 'pump', 'south', (l) =>
+    // The relay plan may hang here.
+    dress(kit, l, F, r.ceiling, { every: 4.5, stripe, skip: [[3.5, 5.7]] }),
+  );
+  onWall(kit, 'pump', 'west', (l) =>
+    dress(kit, l, F, r.ceiling, { every: 5.3, stripe, skip: [[-0.2, 1]] }),
+  );
   onWall(kit, 'pump', 'east', (l) =>
     dress(kit, l, F, r.ceiling, { every: 5.3, stripe, skip: [[-0.65, 2.65]] }),
   );
@@ -779,7 +796,7 @@ function pumpRoom(kit: Kit) {
       [3.6, -0.1, 0.9],
     ]);
   });
-  // Valve stand (wheel: Pump.tsx).
+  // Valve stand (wheel and lever: Pressure.tsx).
   kit.at([-5.6, F, 33], 0, () => {
     kit.box('wall', '#7a828c', [1.1, 0.24, 1.1], [0, 0.12, 0], { bevel: 0.04 });
     kit.cylinder('paint', '#3f6a8c', 0.24, 1, [0, 0.7, 0.05], { sides: 14 });
@@ -787,8 +804,21 @@ function pumpRoom(kit: Kit) {
     kit.cylinder('steel', STEEL, 0.06, 0.36, [0, 1.35, -0.1], { axis: 'z', sides: 10 });
     kit.box('paint', '#285f7e', [0.36, 0.46, 0.34], [0, 1.32, 0.12], { bevel: 0.05 });
     kit.solid([0.8, 1.6, 0.6], [0, 0.8, 0.15]);
+    // The board for its signs.
+    for (const s of [-1, 1]) kit.box('steel', IRON, [0.05, 0.9, 0.04], [s * 0.14, 1.95, 0.08]);
+    kit.box('paint', '#23272e', [1.42, 0.56, 0.04], [0, 2.02, 0.06], { bevel: 0.012 });
+    // The lever that can lock the wheel, on a post of its own.
+    const lever = INTERACT_POINTS['pump.lever'].x + 5.6;
+    kit.box('wall', '#7a828c', [0.42, 0.16, 0.42], [lever, 0.08, 0], { bevel: 0.03 });
+    kit.box('paint', '#5b626d', [0.13, 1.04, 0.13], [lever, 0.6, 0], { bevel: 0.02 });
+    kit.box('paint', '#285f7e', [0.26, 0.34, 0.2], [lever, 1.2, -0.02], { bevel: 0.03 });
+    kit.cylinder('steel', STEEL, 0.035, -lever - 0.2, [lever / 2, 1.02, 0.02], {
+      axis: 'x',
+      sides: 10,
+    });
+    kit.solid([0.3, 1.4, 0.3], [lever, 0.7, 0]);
   });
-  // Pump control panel, facing west so its operator sees the valve.
+  // The old pump control panel. Its switch moved upstairs; a sign on it says so.
   kit.at([6.75, F, 33], -Math.PI / 2, () => {
     kit.box('paint', '#8c939e', [1.3, 1.95, 0.5], [0, 1.03, -0.05], { bevel: 0.04, solid: true });
     kit.box('dark', '#23272e', [1.08, 0.85, 0.03], [0, 1.42, 0.21], { bevel: 0.01 });
@@ -916,6 +946,7 @@ export function facilityBuilding(): Building {
   const rooms = ROOM_IDS.map((id) => {
     const kit = new Kit();
     BUILDERS[id](kit);
+    firstAidBoxes(kit, id);
     housings(kit, id);
     colliders.push(...kit.colliders);
     return { id, meshes: [...kit.build()] };

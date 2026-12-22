@@ -1,5 +1,6 @@
 import {
   atLadder,
+  CLOCK_FLOOR,
   DOCUMENT_SPOTS,
   DOOR_AUTO_CLOSE_MS,
   DOOR_CLEAR_DISTANCE,
@@ -11,6 +12,7 @@ import {
   EVAC_REQUIRED_SHARE,
   EYE_OFFSET,
   FLOOD_TIME_FACTOR,
+  FUEL_MAX,
   FUSE_SPOTS,
   GENERATOR_START_MS,
   GENERATOR_TRIP_MS,
@@ -23,35 +25,54 @@ import {
   INTERACT_POINTS,
   INTERACT_RANGE,
   INTERACT_SLACK,
+  KEYPAD,
   LOWER_FLOOR,
   lowestFloor,
   MAX_JUMP_HEIGHT,
+  MIN_PLAYERS,
+  PLANS_REMEMBERED,
   PLAYER_CENTER_Y,
-  PUMP_SOLO_WINDOW_MS,
-  PUMP_WINDOW_MS,
+  RELAYS,
   ROUND_SECONDS_DEFAULT,
   SEQUENCE_LENGTH,
   SHUT_DOORS,
   shutOpenings,
   SLIDING_DOORS,
-  SWITCH_COLORS,
   TRIP_FLOOD_SURGE,
   WATER_START,
   wayThrough,
   withinReach,
+  WORKER_SPOTS,
   type Announcement,
+  type ButtonColor,
+  type ComputerAction,
+  type DocumentPayload,
   type DoorId,
   type GameView,
+  type HoldId,
   type InteractableId,
   type LossReason,
   type Notice,
+  type PanelId,
   type Point3,
+  type RoomId,
+  type ScreenPayload,
+  type Speech,
   type SwitchColor,
+  type WorkerAction,
   type WorldEffect,
 } from '@deadair/shared';
 import { Flashlights } from './flashlights.js';
+import { Hints } from './hints.js';
+import type { TaskHost } from './host.js';
+import { createPlan, nextPlan, type RoundPlan } from './plan.js';
+import { Pumps } from './pumps.js';
+import { createRows, rowsSolved } from './puzzles/relays.js';
 import { TeamRadio } from './radio.js';
+import { newSeed, pick } from './random.js';
 import { ChargingStations } from './stations.js';
+import { Terminal } from './terminal.js';
+import { InjuredWorker } from './worker.js';
 
 export interface RoundPlayer {
   /** Session id: one connection. */
@@ -67,17 +88,29 @@ export interface RoundPlayer {
 
 /** What a round tells the outside world. The room turns these into network messages. */
 export interface RoundEvents {
-  announce(line: Announcement): void;
+  /** `room`: what a hint is about. */
+  announce(line: Announcement, room?: RoomId): void;
   effect(effect: WorldEffect): void;
   notice(playerId: string, notice: Notice): void;
-  document(playerId: string, sequence: SwitchColor[]): void;
+  document(playerId: string, document: DocumentPayload): void;
+  /** Something to work on opens in front of a player, or closes. */
+  panel(playerId: string, panel: PanelId | null): void;
+  /** The computer as this player sees it; null when they are not in front of it any more. */
+  screen(playerId: string, screen: ScreenPayload | null): void;
+  /** The needle of the gauge, only for players who can see it. */
+  gauge(playerId: string, pressure: number): void;
+  /** The injured worker, only for players nearby. */
+  speech(playerId: string, speech: Speech): void;
 }
 
 export interface RoundOptions {
   players: () => Iterable<RoundPlayer>;
   events: RoundEvents;
-  /** Injected so tests are deterministic. */
-  random?: () => number;
+  /** Where the seed of a round comes from. Tests hand in their own. */
+  seed?: () => number;
+  /** Players needed to start. */
+  minPlayers?: number;
+  botsAllowed?: boolean;
 }
 
 const TIME_WARNINGS = [120, 60, 30] as const;
@@ -93,6 +126,10 @@ const FLOOD_WARNINGS = [50, 75, 90] as const;
 export class FacilityRound {
   readonly view: GameView = {
     phase: 'lobby',
+    practice: false,
+    minPlayers: MIN_PLAYERS,
+    botsAllowed: false,
+    setup: null,
     round: 0,
     roundSeconds: ROUND_SECONDS_DEFAULT,
     timeLeft: ROUND_SECONDS_DEFAULT,
@@ -103,9 +140,25 @@ export class FacilityRound {
     documentSpot: 0,
     generator: 'noFuse',
     generatorProgress: 0,
+    fuel: 1,
+    cooling: false,
+    powerCut: false,
     pump: 'noPower',
     valveEngaged: false,
     panelEngaged: false,
+    pumpProgress: 0,
+    solo: false,
+    relays: false,
+    relaysLocked: false,
+    computer: 'off',
+    worker: 'waiting',
+    workerLife: 1,
+    workerAsked: false,
+    workerShaft: false,
+    workerTopic: null,
+    medkit: 'world',
+    medkitHolder: '',
+    medkitPosition: { x: 0, y: 0, z: 0 },
     exit: 'locked',
     doors: { ...SHUT_DOORS },
     radioSpeaker: '',
@@ -118,14 +171,25 @@ export class FacilityRound {
   readonly flashlights: Flashlights;
   readonly stations: ChargingStations;
 
-  /** Secret: only sent to players who read the document. */
-  private sequence: SwitchColor[] = [];
+  readonly pumps: Pumps;
+  readonly terminal: Terminal;
+  readonly worker: InjuredWorker;
+  private readonly hints: Hints;
+
+  /** Secret: rules and answers. Only what a player reads is sent, and only to them. */
+  private current: RoundPlan = createPlan(0);
+  private readonly recent: RoundPlan[] = [];
+  /** Seconds won and lost: the injured worker, wrong relays, hints. */
+  private bonus = 0;
+  private now = 0;
+  /** The breaker is out until then. */
+  private breakerUntil = 0;
+  private keypadLockedUntil = 0;
+  private documentRead = false;
   private entered: SwitchColor[] = [];
   private startedAt = 0;
   private lastTickAt = 0;
   private generatorTimer = 0;
-  private valve: { by: string; until: number } | null = null;
-  private panel: { by: string; until: number } | null = null;
   private readonly doorTimers = Object.fromEntries(DOOR_IDS.map((id) => [id, 0])) as Record<
     DoorId,
     number
@@ -133,21 +197,43 @@ export class FacilityRound {
   private nextIncidentAt = 0;
   private readonly warned = new Set<string>();
   private readonly lastInteractAt = new Map<string, number>();
-  private readonly random: () => number;
 
   constructor(private readonly options: RoundOptions) {
-    this.random = options.random ?? Math.random;
+    this.view.minPlayers = options.minPlayers ?? MIN_PLAYERS;
+    this.view.botsAllowed = options.botsAllowed ?? false;
     this.radio = new TeamRadio(this.view, options.events);
     this.flashlights = new Flashlights(this.view, options.events);
     this.stations = new ChargingStations(this.view, options.events, {
       radio: this.radio,
       flashlight: this.flashlights,
     });
+    const plan = () => this.current;
+    const host: TaskHost = {
+      view: this.view,
+      events: options.events,
+      get plan() {
+        return plan();
+      },
+      players: () => [...options.players()],
+      canReach: ({ position }, target) => this.canReach(position, target),
+      changeClock: (seconds, why) => this.changeClock(seconds, why),
+      progress: () => this.hints.progress(this.now),
+      flood: (share) => this.flood(share),
+    };
+    this.pumps = new Pumps(host);
+    this.terminal = new Terminal(host);
+    this.worker = new InjuredWorker(host, (topic) => {
+      const v = this.view;
+      if (topic === 'pressure') return v.pump !== 'running';
+      if (topic === 'password') return !this.terminal.isOpen && v.pump !== 'running';
+      return v.setup?.start === 'manual' && !['starting', 'running'].includes(v.generator);
+    });
+    this.hints = new Hints(host, () => this.terminal.isOpen);
   }
 
   /** For tests and server logs only; never put this in synced state. */
-  get secretSequence(): readonly SwitchColor[] {
-    return this.sequence;
+  get plan(): RoundPlan {
+    return this.current;
   }
 
   setRoundSeconds(seconds: number): boolean {
@@ -157,20 +243,32 @@ export class FacilityRound {
     return true;
   }
 
-  start(now: number, level = 1): boolean {
+  /** Null: it has started. `practice` is for learning alone: no clock and no flood. */
+  start(now: number, { level = 1, practice = false } = {}): 'playing' | 'tooFew' | null {
     const v = this.view;
-    if (v.phase === 'playing') return false;
+    if (v.phase === 'playing') return 'playing';
+    if (!practice && this.connected().length < v.minPlayers) return 'tooFew';
+    this.current = nextPlan(this.options.seed ?? newSeed, v.roundSeconds, this.recent);
+    this.recent.push(this.current);
+    if (this.recent.length > PLANS_REMEMBERED) this.recent.shift();
+    v.setup = structuredClone(this.current.setup);
+    v.practice = practice;
     v.phase = 'playing';
     v.round += 1;
-    v.timeLeft = v.roundSeconds;
+    v.timeLeft = practice ? 0 : v.roundSeconds;
     v.water = WATER_START;
     v.fuse = 'world';
     v.fuseHolder = '';
-    const spot = this.pick(FUSE_SPOTS);
+    const spot = FUSE_SPOTS[this.current.fuseSpot]!;
     v.fusePosition = { x: spot.x, y: spot.y, z: spot.z };
-    v.documentSpot = Math.floor(this.random() * DOCUMENT_SPOTS.length);
+    v.documentSpot = this.current.documentSpot;
     v.generator = 'noFuse';
     v.generatorProgress = 0;
+    v.fuel = 1;
+    v.cooling = false;
+    v.powerCut = false;
+    v.relays = false;
+    v.relaysLocked = false;
     v.pump = 'noPower';
     v.exit = 'locked';
     v.lossReason = 'none';
@@ -178,10 +276,17 @@ export class FacilityRound {
     v.doors = { ...SHUT_DOORS };
     this.radio.start();
     this.flashlights.start();
-    this.stations.start(level, this.random);
-    this.sequence = this.createSequence();
+    this.stations.start(level, this.current.random);
     this.entered = [];
-    this.setPumpControls(null, null);
+    this.bonus = 0;
+    this.now = now;
+    this.breakerUntil = 0;
+    this.keypadLockedUntil = 0;
+    this.documentRead = false;
+    this.pumps.start();
+    this.terminal.start();
+    this.worker.start();
+    this.hints.start(now);
     this.generatorTimer = 0;
     this.startedAt = now;
     this.lastTickAt = now;
@@ -189,13 +294,16 @@ export class FacilityRound {
     this.lastInteractAt.clear();
     this.scheduleIncident(now);
     this.options.events.announce('round.start');
-    return true;
+    return null;
   }
 
-  /** Back to the lobby (host's choice after a round, or everybody left). */
+  /** Back to the lobby (host's choice after a round or in practice, or everybody left). */
   toLobby(): boolean {
     if (this.view.phase === 'lobby') return false;
     this.view.phase = 'lobby';
+    this.view.practice = false;
+    this.view.medkitHolder = '';
+    this.terminal.clear();
     this.view.timeLeft = this.view.roundSeconds;
     this.view.fuseHolder = '';
     this.view.radioSpeaker = '';
@@ -233,7 +341,7 @@ export class FacilityRound {
         this.takeFuse(playerId);
         break;
       case 'document':
-        this.options.events.document(playerId, [...this.sequence]);
+        this.readDocument(playerId);
         break;
       case 'generator.fuse':
         this.installFuse(playerId);
@@ -243,10 +351,37 @@ export class FacilityRound {
       case 'generator.blue':
         this.pressSwitch(playerId, target.slice(10) as SwitchColor, now);
         break;
-      case 'pump.valve':
-      case 'pump.panel':
-        this.usePump(playerId, target, now);
+      case 'generator.fuel':
+      case 'generator.cooling':
+        this.setMachine(playerId, target);
         break;
+      case 'start.green':
+      case 'start.white':
+      case 'start.red':
+        this.pressStart(playerId, target.slice(6) as ButtonColor, now);
+        break;
+      case 'pump.lever':
+        this.pumps.pullLever(playerId, now);
+        break;
+      case 'relays':
+        if (!this.view.relays) this.options.events.panel(playerId, 'relays');
+        break;
+      case 'keypad':
+        if (this.view.doors.hatch !== 'open') this.options.events.panel(playerId, 'keypad');
+        break;
+      case 'computer':
+        this.terminal.use(player);
+        break;
+      case 'medkit':
+        this.worker.takeMedkit(player);
+        break;
+      // Held, not pressed: see `hold`. And the worker is asked by name: see `askWorker`.
+      case 'pump.valve':
+      case 'pump.left':
+      case 'pump.right':
+      case 'pump.panel':
+      case 'worker':
+        return false;
       case 'exit.override':
         this.overrideExit(playerId);
         break;
@@ -254,16 +389,83 @@ export class FacilityRound {
     return true;
   }
 
+  /** E is held down on one of the pumps' controls, or let go. */
+  hold(playerId: string, target: HoldId | null): void {
+    this.pumps.hold(playerId, target);
+  }
+
+  /** One cable per row. All three are checked together and nobody learns which one was wrong. */
+  connectRelays(playerId: string, picks: readonly (readonly [number, number])[], now: number) {
+    const v = this.view;
+    const player = this.find(playerId);
+    if (v.phase !== 'playing' || v.relays || !v.setup || !player?.connected) return;
+    if (!this.canReach(player.position, 'relays')) return;
+    const { events } = this.options;
+    if (v.relaysLocked) return events.notice(playerId, 'relays.locked');
+    if (rowsSolved(v.setup.wall, v.setup.rows, picks)) {
+      v.relays = true;
+      this.hints.progress(now);
+      this.refreshExit();
+      events.effect({ kind: 'control', at: 'relays', by: playerId });
+      events.announce('relays.done');
+      for (const p of this.connected()) events.panel(p.id, null);
+      return;
+    }
+    v.setup = { ...v.setup, rows: createRows(this.current.random, v.setup.wall) };
+    events.effect({ kind: 'breaker' });
+    events.announce('relays.wrong');
+    // Also without power: nobody gets through all the answers just by trying.
+    v.relaysLocked = true;
+    v.powerCut = v.generator === 'running';
+    this.breakerUntil = now + RELAYS.powerCutSeconds * 1000;
+    this.changeClock(-RELAYS.penaltySeconds, 'relays');
+  }
+
+  /** The code lock on the outside of the hatch. */
+  enterCode(playerId: string, code: string, now: number) {
+    const { doors, phase } = this.view;
+    const player = this.find(playerId);
+    if (phase !== 'playing' || doors.hatch === 'open' || !player?.connected) return;
+    if (!this.canReach(player.position, 'keypad')) return;
+    const { events } = this.options;
+    if (now < this.keypadLockedUntil) return events.notice(playerId, 'keypad.locked');
+    const ok = code === this.current.shaftCode;
+    events.effect({ kind: 'keypad', ok });
+    if (ok) {
+      doors.hatch = 'open';
+      events.panel(playerId, null);
+    } else {
+      this.keypadLockedUntil = now + KEYPAD.lockSeconds * 1000;
+      events.notice(playerId, 'keypad.wrong');
+    }
+  }
+
+  useComputer(playerId: string, action: ComputerAction, now: number) {
+    if (this.view.phase === 'playing') this.terminal.act(playerId, action, now);
+  }
+
+  askWorker(playerId: string, action: WorkerAction) {
+    const player = this.find(playerId);
+    if (this.view.phase === 'playing' && player?.connected) this.worker.act(player, action);
+  }
+
   /** Carries something that rules out sprinting. */
   carriesHeavy(playerId: string): boolean {
     return HEAVY_ITEMS.fuse && this.view.fuse === 'carried' && this.view.fuseHolder === playerId;
   }
 
-  /** Puts the carried fuse on the floor: at the player's feet, or below when over a railing. */
+  /**
+   * Puts down what somebody carries, the fuse first: at their feet, or on the floor below when
+   * they hold it over a railing.
+   */
   drop(playerId: string): boolean {
+    const player = this.find(playerId);
+    return this.dropFuse(playerId, player) || (player ? this.worker.dropMedkit(player) : false);
+  }
+
+  private dropFuse(playerId: string, player: RoundPlayer | undefined): boolean {
     const v = this.view;
     if (v.fuse !== 'carried' || v.fuseHolder !== playerId) return false;
-    const player = this.find(playerId);
     let metres = 0;
     if (player) {
       const { position } = player;
@@ -278,15 +480,12 @@ export class FacilityRound {
 
   /** Call before removing a player, or when they disconnect: nothing leaves with them. */
   release(playerId: string): void {
-    this.drop(playerId);
+    this.dropFuse(playerId, this.find(playerId));
     this.radio.release(playerId);
     this.stations.leave(playerId);
-    if (this.valve?.by === playerId || this.panel?.by === playerId) {
-      this.setPumpControls(
-        this.valve?.by === playerId ? null : this.valve,
-        this.panel?.by === playerId ? null : this.panel,
-      );
-    }
+    this.pumps.release(playerId);
+    this.terminal.leave(playerId);
+    this.worker.release(playerId);
     this.lastInteractAt.delete(playerId);
   }
 
@@ -299,18 +498,30 @@ export class FacilityRound {
     if (v.phase !== 'playing') return;
     const elapsed = Math.max(0, now - this.lastTickAt) / 1000;
     this.lastTickAt = now;
+    this.now = now;
 
     this.tickGenerator(now);
-    this.tickPump(now);
+    this.pumps.tick(now, elapsed);
+    this.refreshExit();
     this.tickDoors(now);
     this.tickWater(elapsed);
-    this.tickIncidents(now);
+    if (!v.practice) this.tickIncidents(now);
+    this.terminal.tick(now);
+    this.worker.tick(elapsed);
     for (const part of [this.radio, this.flashlights, this.stations]) {
       part.tick(elapsed, this.options.players());
     }
 
-    const left = v.roundSeconds - (now - this.startedAt) / 1000;
+    if (v.practice) {
+      v.timeLeft = Math.min(65_535, Math.floor((now - this.startedAt) / 1000));
+      this.hints.tick(now);
+      if (v.exit === 'open' && this.everyoneOut()) this.finish('won', 'none', now);
+      return;
+    }
+
+    const left = this.secondsLeft(now);
     v.timeLeft = Math.max(0, Math.ceil(left));
+    this.hints.tick(now);
     for (const mark of TIME_WARNINGS) {
       if (v.timeLeft <= mark && mark < v.roundSeconds) this.warnOnce(`time.${mark}`);
     }
@@ -321,6 +532,25 @@ export class FacilityRound {
       const enough = v.exit === 'open' && this.shareOut() >= EVAC_REQUIRED_SHARE;
       return enough ? this.finish('won', 'none', now) : this.finish('lost', 'time', now);
     }
+  }
+
+  private secondsLeft(now: number): number {
+    return this.view.roundSeconds + this.bonus - (now - this.startedAt) / 1000;
+  }
+
+  /** Never below a minute: only time itself does that. */
+  private changeClock(seconds: number, why: 'saved' | 'dead' | 'relays' | 'hint') {
+    if (this.view.practice) return;
+    const left = this.secondsLeft(this.now);
+    const change =
+      seconds > 0 ? seconds : Math.max(seconds, Math.min(0, Math.ceil(CLOCK_FLOOR - left)));
+    this.bonus += change;
+    this.view.timeLeft = Math.max(0, Math.ceil(left + change));
+    this.options.events.effect({ kind: 'clock', seconds: change, why });
+  }
+
+  private flood(share: number) {
+    if (!this.view.practice) this.view.water = Math.min(1, this.view.water + share);
   }
 
   /** Players standing in the evacuation lift while it is open. */
@@ -352,6 +582,10 @@ export class FacilityRound {
         return this.view.fusePosition;
       case 'document':
         return DOCUMENT_SPOTS[this.view.documentSpot] ?? null;
+      case 'worker':
+        return WORKER_SPOTS[this.current.setup.worker.spot] ?? null;
+      case 'medkit':
+        return this.view.medkitPosition;
       default:
         return INTERACT_POINTS[target];
     }
@@ -384,6 +618,7 @@ export class FacilityRound {
     }
     v.fuse = 'carried';
     v.fuseHolder = playerId;
+    this.hints.progress(this.now);
     this.options.events.notice(playerId, 'fuse.pickedUp');
     this.options.events.effect({ kind: 'fuse.pickup', by: playerId });
   }
@@ -400,23 +635,56 @@ export class FacilityRound {
     v.fuseHolder = '';
     v.fusePosition = { ...INTERACT_POINTS['generator.fuse'] };
     v.generator = 'ready';
+    this.hints.progress(this.now);
     this.options.events.effect({ kind: 'fuse.install', by: playerId });
   }
 
-  private pressSwitch(playerId: string, color: SwitchColor, now: number) {
+  private readDocument(playerId: string) {
+    const { setup, sequence, manual } = this.current;
+    if (!this.documentRead) this.hints.progress(this.now);
+    this.documentRead = true;
+    this.options.events.document(
+      playerId,
+      setup.start === 'manual'
+        ? { kind: 'manual', manual: structuredClone(manual) }
+        : { kind: 'sheet', sequence: [...sequence] },
+    );
+  }
+
+  /** Why the generator can't be started right now, if it can't. */
+  private startProblem(): Notice | null {
+    const { generator } = this.view;
+    if (generator === 'noFuse') return 'generator.needsFuse';
+    if (generator === 'tripped') return 'generator.locked';
+    return generator === 'ready' ? null : 'generator.busy';
+  }
+
+  /** The dial and the lever move with or without a fuse, as long as it isn't running. */
+  private setMachine(playerId: string, target: 'generator.fuel' | 'generator.cooling') {
+    const v = this.view;
+    if (this.current.setup.start !== 'manual') return;
+    if (v.generator === 'starting' || v.generator === 'running') return;
+    if (target === 'generator.fuel') v.fuel = (v.fuel % FUEL_MAX) + 1;
+    else v.cooling = !v.cooling;
+    this.options.events.effect({ kind: 'control', at: target, by: playerId });
+  }
+
+  private pressStart(playerId: string, button: ButtonColor, now: number) {
+    if (this.current.setup.start !== 'manual') return;
+    const problem = this.startProblem();
+    if (problem) return this.options.events.notice(playerId, problem);
+    const { fuel, cooling, button: right } = this.current.settings;
+    this.options.events.effect({ kind: 'control', at: `start.${button}`, by: playerId });
+    this.judgeStart(
+      this.view.fuel === fuel && this.view.cooling === cooling && button === right,
+      now,
+    );
+  }
+
+  /** One wrong setting is enough for a bang, and nobody learns which one it was. */
+  private judgeStart(correct: boolean, now: number) {
     const v = this.view;
     const { events } = this.options;
-    if (v.generator === 'noFuse') return events.notice(playerId, 'generator.needsFuse');
-    if (v.generator === 'tripped') return events.notice(playerId, 'generator.locked');
-    if (v.generator !== 'ready') return events.notice(playerId, 'generator.busy');
-    this.entered.push(color);
-    v.generatorProgress = this.entered.length;
-    events.effect({ kind: 'switch', color, by: playerId });
-    if (this.entered.length < SEQUENCE_LENGTH) return;
-
-    // Judged only once complete, so the panel never reveals which press was wrong.
-    const correct = this.entered.every((c, i) => c === this.sequence[i]);
-    this.entered = [];
     if (correct) {
       v.generator = 'starting';
       this.generatorTimer = now + GENERATOR_START_MS;
@@ -424,33 +692,28 @@ export class FacilityRound {
     } else {
       v.generator = 'tripped';
       v.generatorProgress = 0;
-      v.water = Math.min(1, v.water + TRIP_FLOOD_SURGE);
+      this.flood(TRIP_FLOOD_SURGE);
       this.generatorTimer = now + GENERATOR_TRIP_MS;
+      events.effect({ kind: 'bang' });
       events.announce('generator.tripped');
     }
   }
 
-  private usePump(playerId: string, target: 'pump.valve' | 'pump.panel', now: number) {
+  private pressSwitch(playerId: string, color: SwitchColor, now: number) {
     const v = this.view;
     const { events } = this.options;
-    if (v.pump === 'noPower') return events.notice(playerId, 'pump.noPower');
-    if (v.pump === 'running') return events.notice(playerId, 'pump.running');
-    const solo = this.connected().length <= 1;
-    const hold = { by: playerId, until: now + (solo ? PUMP_SOLO_WINDOW_MS : PUMP_WINDOW_MS) };
-    const isValve = target === 'pump.valve';
-    this.setPumpControls(isValve ? hold : this.valve, isValve ? this.panel : hold);
-    events.effect({ kind: isValve ? 'valve' : 'panel', by: playerId });
-    if (!this.valve || !this.panel) {
-      if (!solo) events.notice(playerId, 'pump.needPartner');
-      return;
-    }
-    if (this.valve.by === this.panel.by && !solo) {
-      return events.notice(playerId, 'pump.needPartner');
-    }
-    v.pump = 'running';
-    this.setPumpControls(null, null);
-    this.refreshExit();
-    events.announce('pumps.restored');
+    if (this.current.setup.start !== 'sheet') return;
+    const problem = this.startProblem();
+    if (problem) return events.notice(playerId, problem);
+    this.entered.push(color);
+    v.generatorProgress = this.entered.length;
+    events.effect({ kind: 'switch', color, by: playerId });
+    if (this.entered.length < SEQUENCE_LENGTH) return;
+
+    // Judged only once complete, so the panel never reveals which press was wrong.
+    const correct = this.entered.every((c, i) => c === this.current.sequence[i]);
+    this.entered = [];
+    this.judgeStart(correct, now);
   }
 
   private overrideExit(playerId: string) {
@@ -463,7 +726,8 @@ export class FacilityRound {
 
   private refreshExit() {
     const v = this.view;
-    if (v.exit === 'locked' && v.generator === 'running' && v.pump === 'running') v.exit = 'ready';
+    if (v.exit !== 'locked' || !v.relays) return;
+    if (v.generator === 'running' && v.pump === 'running') v.exit = 'ready';
   }
 
   private tickGenerator(now: number) {
@@ -471,24 +735,13 @@ export class FacilityRound {
     if (v.generator === 'starting' && now >= this.generatorTimer) {
       v.generator = 'running';
       if (v.pump === 'noPower') v.pump = 'standby';
+      this.hints.progress(now);
       this.refreshExit();
       this.options.events.announce('power.restored');
     } else if (v.generator === 'tripped' && now >= this.generatorTimer) {
       v.generator = 'ready';
     }
-  }
-
-  private tickPump(now: number) {
-    const valve = this.valve && this.valve.until > now ? this.valve : null;
-    const panel = this.panel && this.panel.until > now ? this.panel : null;
-    if (valve !== this.valve || panel !== this.panel) this.setPumpControls(valve, panel);
-  }
-
-  private setPumpControls(valve: typeof this.valve, panel: typeof this.panel) {
-    this.valve = valve;
-    this.panel = panel;
-    this.view.valveEngaged = valve !== null;
-    this.view.panelEngaged = panel !== null;
+    if (v.relaysLocked && now >= this.breakerUntil) v.relaysLocked = v.powerCut = false;
   }
 
   private tickDoors(now: number) {
@@ -511,6 +764,7 @@ export class FacilityRound {
       v.water = Math.max(0, v.water - elapsed / DRAIN_SECONDS);
       return;
     }
+    if (v.practice) return;
     v.water = Math.min(1, v.water + elapsed / (v.roundSeconds * FLOOD_TIME_FACTOR));
     for (const mark of FLOOD_WARNINGS) {
       if (v.water * 100 >= mark) this.warnOnce(`flood.${mark}`);
@@ -543,7 +797,7 @@ export class FacilityRound {
 
   private scheduleIncident(now: number) {
     this.nextIncidentAt =
-      now + INCIDENT_MIN_MS + this.random() * (INCIDENT_MAX_MS - INCIDENT_MIN_MS);
+      now + INCIDENT_MIN_MS + this.current.random() * (INCIDENT_MAX_MS - INCIDENT_MIN_MS);
   }
 
   private finish(phase: 'won' | 'lost', reason: LossReason, now: number) {
@@ -552,7 +806,12 @@ export class FacilityRound {
     v.lossReason = reason;
     v.radioSpeaker = '';
     this.flashlights.stop();
-    v.duration = Math.min(v.roundSeconds, Math.round((now - this.startedAt) / 1000));
+    this.terminal.clear();
+    for (const p of this.connected()) {
+      this.options.events.panel(p.id, null);
+      this.worker.release(p.id);
+    }
+    v.duration = Math.round((now - this.startedAt) / 1000);
     if (v.fuse === 'carried') {
       v.fuse = 'world';
       v.fuseHolder = '';
@@ -597,17 +856,8 @@ export class FacilityRound {
     return undefined;
   }
 
-  /** Never the same switch twice in a row, so every press visibly moves another lever. */
-  private createSequence(): SwitchColor[] {
-    const out: SwitchColor[] = [];
-    while (out.length < SEQUENCE_LENGTH) {
-      out.push(this.pick(SWITCH_COLORS.filter((c) => c !== out.at(-1))));
-    }
-    return out;
-  }
-
   private pick<T>(items: readonly T[]): T {
-    return items[Math.min(items.length - 1, Math.floor(this.random() * items.length))]!;
+    return pick(this.current.random, items);
   }
 }
 

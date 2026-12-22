@@ -3,6 +3,27 @@ import { DEFAULT_RATE_LIMITS, loadConfig } from '../src/config.js';
 
 const base = { DATABASE_URL: 'postgres://x@localhost/db' };
 
+describe('MIN_PLAYERS', () => {
+  it('is three, and only tests can lower it', () => {
+    expect(loadConfig({ ...base, NODE_ENV: 'development' }).minPlayers).toBe(3);
+    expect(loadConfig({ ...base, NODE_ENV: 'test', MIN_PLAYERS: '1' }).minPlayers).toBe(1);
+    const production = { ...base, NODE_ENV: 'production', REDIS_URL: 'redis://localhost' };
+    expect(loadConfig(production).minPlayers).toBe(3);
+    expect(() => loadConfig({ ...production, MIN_PLAYERS: '1' })).toThrow(/MIN_PLAYERS/);
+  });
+});
+
+describe('ROUND_SEED', () => {
+  it('replays a logged round in development, and never on a public server', () => {
+    const development = { ...base, NODE_ENV: 'development' };
+    expect(loadConfig(development).roundSeed).toBeNull();
+    expect(loadConfig({ ...development, ROUND_SEED: '4294967295' }).roundSeed).toBe(2 ** 32 - 1);
+    expect(() => loadConfig({ ...development, ROUND_SEED: '' })).toThrow(/ROUND_SEED/);
+    const production = { ...base, NODE_ENV: 'production', REDIS_URL: 'redis://localhost' };
+    expect(() => loadConfig({ ...production, ROUND_SEED: '7' })).toThrow(/ROUND_SEED/);
+  });
+});
+
 describe('RATE_LIMIT_MULTIPLIER', () => {
   it('scales every limit in development', () => {
     const config = loadConfig({ ...base, NODE_ENV: 'development', RATE_LIMIT_MULTIPLIER: '50' });

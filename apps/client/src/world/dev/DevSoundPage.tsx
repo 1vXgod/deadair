@@ -49,8 +49,10 @@ const GAITS: readonly [Gait, string][] = [
 ];
 /** Where each of them is best heard. */
 const GAIT_SCENE: Partial<Record<Gait, string>> = { climb: 'ladder' };
-/** The recordings of steps, to be played one by one. */
-const KINDS: readonly [StepKind, string][] = [
+/** The recordings of steps and of the injured worker, to be played one by one. */
+const KINDS: readonly [StepKind | 'help' | 'groan', string][] = [
+  ['help', 'Injured worker: calls'],
+  ['groan', 'Injured worker: groans'],
   ['stairs', 'Metal stairs: boots'],
   ['rung', 'Ladder: boots'],
   ['grab', 'Ladder: hands'],
@@ -252,7 +254,7 @@ export function DevSoundPage() {
               }}
               data-testid="lab-single"
             />
-            Every step recording, one by one
+            Every recording, one by one
           </label>
         </div>
 

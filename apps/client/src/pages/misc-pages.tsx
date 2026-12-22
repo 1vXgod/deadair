@@ -43,6 +43,10 @@ const RECORDINGS: [title: string, author: string, url: string][] = [
   ['Body fall 01–04', 'Adam_N', 'https://freesound.org/s/346695/'],
   ['Thump', 'Macif', 'https://freesound.org/s/207824/'],
   ['Two thumps', 'Mafon2', 'https://freesound.org/s/203086/'],
+  ['Hey', 'AndreOnate', 'https://freesound.org/s/156510/'],
+  ['Groan_male_normalised', 'Adam_N', 'https://freesound.org/s/171758/'],
+  ['human grunts 2', 'Halgrimm', 'https://freesound.org/s/218894/'],
+  ['Injured Grunts', 'trettfilms', 'https://freesound.org/s/128227/'],
   ['FSD50K', 'Fonseca, Favory, Pons, Font, Serra', 'https://zenodo.org/records/4060432'],
 ];
 

@@ -1,25 +1,35 @@
 import {
+  CLOCK_SPOTS,
   DOCUMENT_SPOTS,
   EXIT_ZONE,
   EYE_OFFSET,
   FUSE_SPOTS,
+  GAUGE,
   INTERACT_POINTS,
   INTERACT_RANGE,
   LOBBY_POINTS,
+  LOCKER_SPOTS,
   LOWER_FLOOR,
+  MEDKIT_SPOTS,
   PLAYER_CENTER_Y,
   RADIO,
   ROOM_IDS,
   roomAt,
   SPAWN_POINTS,
+  STAFF_BOARD,
   STATION_SPOTS,
+  SYMBOL_WALL_SPOTS,
   UPPER_FLOOR,
   withinReach,
+  WORKER_SPOTS,
   type DoorId,
   type Point3,
+  type WallSpot,
 } from '@deadair/shared';
+import { Box3, Euler, Quaternion, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { obstacles, reachable, wayTo } from '../../test/walkable';
+import { facilityBuilding } from './building';
 
 const HEAD = PLAYER_CENTER_Y + EYE_OFFSET;
 const blocked = obstacles();
@@ -38,6 +48,24 @@ function closest(to: Point3, door?: DoorId): number {
   return best;
 }
 
+const boxes = facilityBuilding().colliders.map(({ position, half, rotation }) => ({
+  centre: new Vector3(...position),
+  box: new Box3(new Vector3(...half).negate(), new Vector3(...half)),
+  inverse: new Quaternion().setFromEuler(new Euler(...(rotation ?? [0, 0, 0]))).invert(),
+}));
+/** Nothing solid between the eyes and something on a wall (whose own box doesn't count). */
+function inSight(from: Point3, to: Point3): boolean {
+  const [eye, end] = [new Vector3(from.x, from.y, from.z), new Vector3(to.x, to.y, to.z)];
+  const metres = eye.distanceTo(end) - 0.25;
+  const hit = new Vector3();
+  return boxes.every(({ centre, box, inverse }) => {
+    const start = eye.clone().sub(centre).applyQuaternion(inverse);
+    const way = end.clone().sub(eye).normalize().applyQuaternion(inverse);
+    const at = new Ray(start, way).intersectBox(box, hit);
+    return !at || at.distanceTo(start) > metres;
+  });
+}
+
 describe('the built facility', () => {
   it.each(ROOM_IDS)('has a way into the room %s', (room) => {
     const inside = eyes.filter((eye) => roomAt({ ...eye, y: eye.y - EYE_OFFSET }) === room);
@@ -47,10 +75,46 @@ describe('the built facility', () => {
   it.each([
     ...FUSE_SPOTS.map((p, i) => [`fuse spot ${i} (${p.room})`, p] as const),
     ...DOCUMENT_SPOTS.map((p, i) => [`document spot ${i} (${p.room})`, p] as const),
+    ...MEDKIT_SPOTS.map((p, i) => [`first-aid box ${i} (${p.room})`, p] as const),
+    ...WORKER_SPOTS.map((p, i) => [`injured worker ${i} (${p.room})`, p] as const),
     ...Object.entries(INTERACT_POINTS),
   ])('lets a player walk within comfortable reach of %s', (name, point) => {
     const door = name.startsWith('door.') ? (name.slice(5) as DoorId) : undefined;
     expect(closest(point, door)).toBeLessThan(INTERACT_RANGE * 0.8);
+  });
+
+  /** Things to read on the walls, and from how far away (metres). */
+  const readable: [string, WallSpot, number][] = [
+    ['the gauge', GAUGE, 2.6],
+    ['the staff board', STAFF_BOARD, 2.6],
+    ...LOCKER_SPOTS.map((p, i): [string, WallSpot, number] => [`locker ${i}`, p, 2.6]),
+    ...SYMBOL_WALL_SPOTS.map((p, i): [string, WallSpot, number] => [
+      `the wall of symbols ${i} (${p.room})`,
+      p,
+      2.6,
+    ]),
+    ...CLOCK_SPOTS.map((p, i): [string, WallSpot, number] => [`clock ${i} (${p.room})`, p, 4]),
+  ];
+  it.each(readable)('lets a player stand in front of %s and read it', (_name, spot, metres) => {
+    const out = new Vector3(Math.sin(spot.rotationY), 0, Math.cos(spot.rotationY));
+    const readers = eyes.filter((eye) => {
+      const way = new Vector3(eye.x - spot.x, eye.y - spot.y, eye.z - spot.z);
+      const far = way.length();
+      return far < metres && way.dot(out) > far * 0.8 && inSight(eye, spot);
+    });
+    expect(readers.length).toBeGreaterThan(10);
+  });
+
+  it('shows the clock to whoever holds the valve wheel or the pump switch', () => {
+    for (const [i, id] of (['pump.panel', 'pump.valve'] as const).entries()) {
+      const thing = INTERACT_POINTS[id];
+      const hands = eyes.filter((eye) => {
+        const far = Math.hypot(eye.x - thing.x, eye.y - thing.y, eye.z - thing.z);
+        return far < INTERACT_RANGE * 0.8 && withinReach(eye, thing, new Set());
+      });
+      const seen = hands.filter((eye) => inSight(eye, CLOCK_SPOTS[i]!));
+      expect(seen.length / hands.length, id).toBeGreaterThan(0.5);
+    }
   });
 
   it.each(STATION_SPOTS.map((s, i) => [`${i} (${s.room})`, s] as const))(
