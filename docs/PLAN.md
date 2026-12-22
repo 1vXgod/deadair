@@ -11,7 +11,7 @@ milestone is committed and pushed. Balance values live in one file:
 | 1c  | Fixes: real breathing, flashlight with its own battery                                     | Done                               |
 | 2a  | Two floors, one staircase, sector names and signs                                          | Done                               |
 | 2b  | Teamwork test: three split tasks, puzzles, one computer, one injured worker, practice mode | Next, once the owner has tested 2a |
-| 3   | Infected workers, tools, downed players, all injured workers                               | Planned                            |
+| 3   | Infected workers, health, searching, hiding, tools, all injured workers                    | Planned                            |
 | 4   | The full map: six sectors on two floors and a basement                                     | Planned                            |
 | 5   | Levels: one facility that gets worse                                                       | Planned                            |
 
@@ -205,7 +205,7 @@ can find him. Everything else about injured workers follows in milestone 3, wher
 - They hear running, tools, generators, charging stations, shots, injured workers calling for help, and
   radios at either end: whoever talks and whoever listens. Louder carries further.
 - They attack players, interrupt repairs, and damage or switch off systems. They can down and kill
-  players.
+  players (see Health). They can't reach items or open drawers.
 - Each has a clear warning sound and a weakness that can be found in its own sector.
 
 | Sector  | Uniform and behaviour                         |
@@ -224,9 +224,62 @@ harder mainly through new behaviour and combinations of tasks, with only a littl
 
 - Limited tools: melee, what the workbenches make, and traps with doors, steam and electricity. Ammunition
   and charges for tools are scarce.
-- Teammates revive downed players. If everyone is down, the round is lost.
+- Teammates revive downed players (see Health). If everyone is down, the round is lost.
 - Dead players watch their living teammates until the round is over. They can't use the radio, ping
   or affect the game, and talk only to other spectators.
+
+### Health
+
+- Every player has 100 health. The server decides it, and every hit.
+- A small bar next to stamina. It fades out when health is full and is always visible below 100.
+- Damage shows in other ways too: blood at the screen edges, a short hit sound and a small camera shake.
+  Below 30: heartbeat, a slight limp and less colour. A setting reduces shake and blood.
+- **Hits:** a normal infected takes about 25, a heavy one about 40, with about 1 second between two hits, so
+  nobody dies instantly. Falls, gas, electricity and steam also hurt.
+- **Healing:** health doesn't come back by itself. A medkit restores 60, the lift ride between levels 30.
+- **Downed, not dead:** at 0 a player can still crawl slowly and call for help, but can't use items. After 45
+  seconds without help they die and watch the others.
+- The third time a player goes down in one level, they die immediately.
+- Teammates' health is never on the screen. Up close it can be seen: limping, blood, and a short label when
+  looking at them. Otherwise they have to say it on the radio.
+
+| Reviving a teammate | Takes     | Comes back with |
+| ------------------- | --------- | --------------- |
+| Without a medkit    | 8 seconds | 25 health       |
+| With a medkit       | 4 seconds | 60 health       |
+
+### Searching
+
+- Every drawer, cabinet, locker and toolbox can be opened. It takes about 1 second, makes a small noise, and
+  stays open, so the team can see that it was searched.
+- What is inside is random every round and decided by the server. About 1 in 3 has something. A client never
+  receives the contents before it is opened.
+- Items fit the place: medkits mostly in Medical, tools in Storage, drinks in offices. Clues, gun parts and
+  bullets can be inside too.
+- A required item is never somewhere without a hint.
+- Each player carries at most 3 small items, and can drop them or hand them over.
+
+**Medkit**
+
+- Restores 60 health: to yourself in 4 seconds, to a teammate in 3, standing still. Being hit interrupts it
+  without using it up. Reviving with one is faster and gives more health (see Health).
+- It is the same item that saves an injured worker. There is always one in his sector at the start.
+- 2 to 4 per level, depending on the number of players, fewer on later levels.
+
+**Energy drink**
+
+- Doubles the sprint bar for 30 seconds and fills it at once. Afterwards the bar refills more slowly for 15
+  seconds. It doesn't stack.
+- Opening the can makes a noise. 1 to 3 per level.
+
+### Hiding
+
+- Players can hide in tall lockers, big cabinets and under some desks, one player each. They look out through
+  a narrow gap.
+- Enemies that didn't see somebody go in lose them. If they saw it, they pull the player out.
+- The radio, the flashlight and heavy breathing can give a hidden player away. Holding a key holds the breath
+  for a few seconds.
+- Sometimes an enemy searches a hiding spot nearby, more often on later levels, so hiding forever isn't safe.
 
 ### Handgun and workbenches
 
@@ -250,8 +303,8 @@ harder mainly through new behaviour and combinations of tasks, with only a littl
 - 1 to 3 per level in random places. His life timer, about 90 seconds, starts when a player first comes
   near. Workers nobody found never cost time.
 - **Ask or save, never both.** Once he has been asked anything, he can't be saved.
-- **Save:** the medicine is in the same sector, 20 to 30 seconds away. Saving him adds 15 seconds to the
-  level clock, but gives no information.
+- **Save:** with a medkit. There is always one in his sector at the start, 20 to 30 seconds away. Saving him
+  adds 15 seconds to the level clock, but gives no information.
 - **Ask** about the task, weapons, enemies, or another way. Each question costs 20 to 25 seconds of his
   life, so 2 or 3 answers at most. If a question kills him, the answer is cut short but still useful.
 - **About 1 in 4 knows nothing.** He says so and dies immediately. There are uncertain hints before anyone
@@ -262,6 +315,11 @@ harder mainly through new behaviour and combinations of tasks, with only a littl
 - Only players near him hear him or see the subtitles (English and Albanian).
 - The server decides everything about him when the round starts. The level can be completed even if all of
   them die.
+
+### To decide before milestone 3
+
+- Can a downed player still use the radio? Until the owner decides: no, it counts as an item, and the call for
+  help is a sound of the game that others hear in 3D, like the calls of the injured workers.
 
 ## 4 The full map
 
@@ -294,8 +352,8 @@ harder mainly through new behaviour and combinations of tasks, with only a littl
 
 - The same facility in a worse state each time: new areas open, others flood or lose power, tasks get
   harder, new variants of the infected appear.
-- The ride in the lift between levels is a short, safe break to heal, choose one team upgrade and
-  vote on the way ahead (see Level choices).
+- The ride in the lift between levels is a short, safe break: it restores 30 health, and the team chooses one
+  upgrade and votes on the way ahead (see Level choices).
 - Later variants: runner, armoured, one that cuts the lights, a mimic that fakes intercom messages,
   and a final boss that needs teamwork.
 
