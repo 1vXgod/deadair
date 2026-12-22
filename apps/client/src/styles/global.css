@@ -2341,6 +2341,9 @@ kbd {
   gap: 10px;
   text-align: center;
 }
+.rl__actions .voice {
+  justify-content: center;
+}
 .rl__pair {
   display: flex;
   gap: 8px;

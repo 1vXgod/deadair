@@ -143,11 +143,12 @@ export function RoomLobby({
               )}
             </div>
             {amHost && botsAllowed && <TestPlayers />}
-            <VoiceControls code={code} openMic={openMic} />
           </div>
         )}
 
         <div className="rl__actions">
+          {/* Always in view: whoever misses it has no radio in the round. */}
+          <VoiceControls code={code} openMic={openMic} />
           {amHost ? (
             <>
               <Button
