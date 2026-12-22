@@ -1,9 +1,24 @@
-import { NETWORK_TICK_HZ, SPAWN_CENTER, SPRINT_SPEED, WALK_SPEED } from '@deadair/shared';
+import {
+  freshStamina,
+  maySprint,
+  NETWORK_TICK_HZ,
+  quantizePosition,
+  restStamina,
+  SPAWN_CENTER,
+  spendStamina,
+  SPRINT_SPEED,
+  STAMINA,
+  travelSeconds,
+  WALK_SPEED,
+  walkSpeed,
+} from '@deadair/shared';
 import { describe, expect, it } from 'vitest';
 import { RingBuffer, SlidingWindowLimiter } from '../src/realtime/chat.js';
 import {
+  apparentStamina,
   createTrack,
   OffenceCounter,
+  passTime,
   validateMove,
   type MovementTrack,
   type Vec3,
@@ -92,6 +107,142 @@ describe('validateMove', () => {
     // But not a "respawn" while standing on the ground far away.
     const standing = createTrack({ x: 40, y: GROUND_Y, z: 40 }, 0);
     expect(validateMove(standing, { ...SPAWN_CENTER }, 'idle', 100).ok).toBe(false);
+  });
+});
+
+/** Repeatable random numbers from 0 to 1. */
+function random(seed: number) {
+  let s = seed;
+  return () => {
+    s = (s * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return s / 2_147_483_648;
+  };
+}
+
+/**
+ * The real client, frame by frame: sprints, walks, stands and jumps at random, holds the sprint key
+ * when empty, and slows down gradually like the controller does. Updates take 20 to 400 ms.
+ */
+function honestClient(seed: number, seconds: number) {
+  const next = random(seed);
+  const own = freshStamina();
+  let emptySince = Infinity;
+  const packets: {
+    at: number;
+    x: number;
+    y: number;
+    state: 'idle' | 'walk' | 'run' | 'jump';
+    /** Seconds since the bar ran empty, while it is. */ exhaustedFor: number;
+  }[] = [];
+  let [x, pace, direction, until, wants] = [0, WALK_SPEED, 1, 0, 'run'];
+  let [arrives, jump, stalled] = [0, 0, 0];
+  for (let frame = 0; frame < seconds * 60; frame++) {
+    const t = frame / 60;
+    if (t >= until) {
+      wants = ['run', 'run', 'walk', 'stand'][Math.floor(next() * 4)]!;
+      until = t + 0.3 + next() * (wants === 'run' ? 12 : 5);
+      if (next() < 0.3) {
+        jump = t + 0.35;
+        spendStamina(own, STAMINA.jumpCost);
+      }
+      if (next() < 0.1) stalled = t + 0.7;
+    }
+    const running = wants === 'run' && maySprint(own, false);
+    if (running) spendStamina(own, 1 / 60 / STAMINA.sprintSeconds);
+    else restStamina(own, 1 / 60, wants === 'stand');
+    pace += ((running ? SPRINT_SPEED : walkSpeed(own)) - pace) * (1 - Math.exp(-6 / 60));
+    if (Math.abs(x) > 50) direction = -Math.sign(x);
+    if (wants !== 'stand') x += (direction * pace) / 60;
+    emptySince = own.exhausted ? Math.min(emptySince, t) : Infinity;
+    if (frame % 3 > 0) continue;
+    // In order, but late by a changing amount, sometimes in a burst after a stall.
+    arrives = Math.max(arrives, t * 1000 + 20 + next() * 130, stalled > t ? stalled * 1000 : 0);
+    packets.push({
+      at: arrives,
+      x: quantizePosition(x) / 100,
+      y: GROUND_Y + (t < jump ? 0.8 : 0),
+      exhaustedFor: t - emptySince,
+      state: t < jump ? 'jump' : wants === 'stand' ? 'idle' : running ? 'run' : 'walk',
+    });
+  }
+  return packets;
+}
+
+describe('stamina on the server', () => {
+  it('never corrects an honest client, whatever it does and however uneven the network', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const track = createTrack({ x: 0, y: GROUND_Y, z: 0 }, 0);
+      let last = { x: 0, state: '' };
+      let tick = 0;
+      for (const { at, x, y, state, exhaustedFor } of honestClient(seed, 240)) {
+        for (; tick < at; tick += 100) passTime(track, tick);
+        if (x === last.x && state === last.state) continue; // idle players send nothing
+        last = { x, state };
+        const result = validateMove(track, { x, y, z: 0 }, state, at);
+        const when = `seed ${seed} at ${(at / 1000).toFixed(1)} s`;
+        expect(result, when).toEqual({ ok: true });
+        track.winded = exhaustedFor >= 0;
+        // The others hear the panting, too.
+        if (exhaustedFor >= 0) expect(apparentStamina(track).exhausted, when).toBe(true);
+      }
+    }
+  });
+
+  /** Metres a client covers that always asks for sprint speed, lying about it as `claim`. */
+  function cheat(seconds: number, claim: 'walk' | 'run', heavy = false) {
+    const track = createTrack({ x: 0, y: GROUND_Y, z: 0 }, 0);
+    let [metres, direction] = [0, 1];
+    for (let i = 1; i <= seconds * NETWORK_TICK_HZ; i++) {
+      if (Math.abs(track.position.x) > 50) direction = -Math.sign(track.position.x);
+      const step = SPRINT_SPEED / NETWORK_TICK_HZ;
+      const next = { ...track.position, x: track.position.x + direction * step };
+      if (validateMove(track, next, claim, i * TICK_MS, undefined, heavy).ok) metres += step;
+    }
+    return metres;
+  }
+
+  it('a client that ignores its stamina gains nothing, whatever it claims to do', () => {
+    // Compared with someone who simply holds the sprint key for 2 minutes. The rest is what a
+    // clever honest runner gains too, plus the small allowance for delays.
+    let honest = 0;
+    while (travelSeconds(honest) < 120) honest += 5;
+    for (const claim of ['walk', 'run'] as const) {
+      expect(cheat(120, claim)).toBeLessThan(honest * 1.12);
+    }
+    expect(honest * 1.12).toBeLessThan(SPRINT_SPEED * 120 * 0.85);
+  });
+
+  it('nobody sprints with a heavy item', () => {
+    // Apart from the short allowance for delays.
+    expect(cheat(20, 'run', true)).toBeLessThan(WALK_SPEED * 1.06 * 20 + 6);
+    expect(cheat(7, 'run')).toBeGreaterThan(SPRINT_SPEED * 6.9);
+  });
+
+  it('others notice when an honest player runs empty, and when a cheat does', () => {
+    for (const claim of ['run', 'walk'] as const) {
+      const track = createTrack({ x: 0, y: GROUND_Y, z: 0 }, 0);
+      const back = 5 * NETWORK_TICK_HZ;
+      for (let i = 1; !apparentStamina(track).exhausted; i++) {
+        const step = (Math.floor(i / back) % 2 ? -1 : 1) * (SPRINT_SPEED / NETWORK_TICK_HZ);
+        validateMove(track, { ...track.position, x: track.position.x + step }, claim, i * TICK_MS);
+        expect(i * TICK_MS).toBeLessThan(claim === 'run' ? 8_100 : 11_000);
+      }
+      passTime(track, 60_000);
+      expect(apparentStamina(track)).toEqual({ level: 1, exhausted: false });
+    }
+  });
+
+  it('counts jumps, and lets someone who stands still recover without any updates', () => {
+    const track = createTrack({ x: 0, y: GROUND_Y, z: 0 }, 0);
+    const jumping = { x: 0, y: GROUND_Y + 0.8, z: 0 };
+    validateMove(track, jumping, 'jump', 50);
+    validateMove(track, jumping, 'jump', 100);
+    expect(track.stamina.level).toBeCloseTo(1 - STAMINA.jumpCost, 5);
+    validateMove(track, { ...jumping, y: GROUND_Y }, 'idle', 400);
+    passTime(track, 500);
+    expect(track.stamina.level).toBeLessThan(1);
+    passTime(track, 4_000);
+    expect(track.stamina.level).toBe(1);
   });
 });
 

@@ -1,8 +1,8 @@
-import { chromium, expect, test, type Browser } from '@playwright/test';
+import { chromium, expect, type Browser } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './chromium-args.js';
-import { registerVerified, remotePositions, startRound, waitForRoom } from './helpers.js';
+import { registerVerified, remotePositions, startRound, waitForRoom, test } from './helpers.js';
 
 /** Whether the API server (which reads the root .env) has LiveKit configured. */
 function liveKitConfigured(): boolean {

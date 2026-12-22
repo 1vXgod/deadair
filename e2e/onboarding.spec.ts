@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { waitForEmail, waitForRoom } from './helpers.js';
+import { expect } from '@playwright/test';
+import { waitForEmail, waitForRoom, test } from './helpers.js';
 
 test('register, verify by email, log in and practise alone', async ({ page, browser, request }) => {
   const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;

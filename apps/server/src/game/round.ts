@@ -15,6 +15,7 @@ import {
   FUSE_SPOTS,
   GENERATOR_START_MS,
   GENERATOR_TRIP_MS,
+  HEAVY_ITEMS,
   INCIDENT_MAX_MS,
   INCIDENT_MIN_MS,
   INCIDENTS,
@@ -221,6 +222,11 @@ export class FacilityRound {
         break;
     }
     return true;
+  }
+
+  /** Carries something that rules out sprinting. */
+  carriesHeavy(playerId: string): boolean {
+    return HEAVY_ITEMS.fuse && this.view.fuse === 'carried' && this.view.fuseHolder === playerId;
   }
 
   /** Puts the carried fuse on the floor at the player's feet. */

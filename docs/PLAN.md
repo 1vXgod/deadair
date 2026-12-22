@@ -7,7 +7,7 @@ milestone is committed and pushed. Balance values live in one file:
 | #   | Milestone                                                                                | State   |
 | --- | ---------------------------------------------------------------------------------------- | ------- |
 | 1   | Radio as the only way to talk, 3D sound                                                  | Done    |
-| 1b  | Limited sprint, straight after milestone 1                                               | Planned |
+| 1b  | Limited sprint, straight after milestone 1                                               | Done    |
 | 2   | Teamwork test: two sectors, three split tasks, puzzles, one computer, one injured worker | Planned |
 | 3   | Infected workers, tools, downed players, the other injured workers                       | Planned |
 | 4   | The full map: six sectors                                                                | Planned |
@@ -75,11 +75,23 @@ A small change, done straight after milestone 1.
 
 **Balance**
 
-- Normal walking is fast enough that crossing the map is not boring.
-- Basic infected are slower than a sprint but slightly faster than a walk, so players hide, close
-  doors or work together instead of just running (milestone 3).
-- The map crossing time and the lift's arrival time are worked out again with limited sprint: a player
-  in the farthest sector must reach the lift if they leave at once (milestones 4 and 5).
+- Normal walking is fast enough that crossing the map is not boring: 4 m/s (it was 3.4). Sprinting is
+  6.2 m/s.
+- Basic infected are slower than a sprint but slightly faster than a walk, 4.4 m/s, so players hide,
+  close doors or work together instead of just running (milestone 3).
+- The spare fuse is a heavy item: it takes both hands.
+- The map crossing time and the lift's arrival time, worked out again with limited sprint. A player in
+  the farthest sector reaches the lift if they leave at once, even when out of breath:
+
+| Way                                | Length | Sprint key held | Out of breath at the start | Only walking |
+| ---------------------------------- | ------ | --------------- | -------------------------- | ------------ |
+| Today's map, control to generator  | 66 m   | 13 s            | 15 s                       | 17 s         |
+| Today's map, farthest room to lift | 41 m   | 7 s             | 10 s                       | 10 s         |
+| Full map, longest way (at most)    | 400 m  | 88 s            | 90 s                       | 100 s        |
+| Full map, longest way to the lift  | 230 m  | 49 s            | 53 s                       | 58 s         |
+
+So the lift keeps its 60 seconds, plus 15 seconds with open doors for detours and shut doors. The two
+lengths for the full map are upper limits for milestone 4; a test checks them against the speeds.
 
 ## 2 Teamwork test
 
@@ -209,8 +221,8 @@ This is the base list. Runner, armoured, mimic and the boss are harder variants 
 ## 4 The full map
 
 - One large facility with six sectors: Power, Water, Medical, Storage, Labs, Control. Each has its own
-  look and landmark. Running across takes about 90 seconds; shortcuts can be unlocked. No empty
-  walking.
+  look and landmark. Running across takes about 90 seconds, at most 400 m, and the lift is at most
+  230 m from anywhere; shortcuts can be unlocked. No empty walking.
 - Signs, and a map that has to be found.
 - 60 fps on a normal laptop: instancing, culling, and loading only nearby areas.
 

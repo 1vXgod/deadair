@@ -5,9 +5,15 @@ import {
   GAME_PHASES,
   NETWORK_TICK_HZ,
   PLAYER_CENTER_Y,
+  freshStamina,
+  maySprint,
+  restStamina,
+  spendStamina,
   SPRINT_SPEED,
+  STAMINA,
   dequantizePosition,
   floorHeight,
+  walkSpeed,
   type DoorId,
   type InteractableId,
   type Notice,
@@ -50,6 +56,7 @@ export class Bot {
   position: Point3 = { x: 0, y: 0, z: 0 };
   readonly notices: Notice[] = [];
   sequence: SwitchColor[] | null = null;
+  readonly stamina = freshStamina();
 
   constructor(readonly joined: Joined) {
     joined.room.onMessage(GAME_EVENTS.notice, (m: { notice: Notice }) => {
@@ -79,10 +86,13 @@ export class Bot {
   send(type: string, payload: object = {}) {
     this.joined.room.send(type, payload);
   }
-  /** Walks in a straight line at sprint speed, one update per network tick. */
+  /** Runs in a straight line as long as the stamina lasts, one update per network tick. */
   async walk(x: number, z: number) {
-    const step = SPRINT_SPEED / NETWORK_TICK_HZ;
     for (;;) {
+      const running = maySprint(this.stamina, this.game.fuseHolder === this.id);
+      if (running) spendStamina(this.stamina, 1 / NETWORK_TICK_HZ / STAMINA.sprintSeconds);
+      else restStamina(this.stamina, 1 / NETWORK_TICK_HZ, false);
+      const step = (running ? SPRINT_SPEED : walkSpeed(this.stamina)) / NETWORK_TICK_HZ;
       const dx = x - this.position.x;
       const dz = z - this.position.z;
       const d = Math.hypot(dx, dz);
@@ -96,7 +106,7 @@ export class Bot {
         y: q(this.position.y),
         z: q(this.position.z),
         yaw: 0,
-        state: 'run',
+        state: running ? 'run' : 'walk',
       });
       await sleep(1000 / NETWORK_TICK_HZ);
     }

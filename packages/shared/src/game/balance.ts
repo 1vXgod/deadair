@@ -1,5 +1,5 @@
 /**
- * Every balance value of the game in one place: round, water, radio, sound distances. The
+ * Every balance value of the game in one place: round, water, movement, radio, sound. The
  * server applies the rules; the client uses the same numbers to show and play them.
  */
 
@@ -63,6 +63,50 @@ export const EVAC_REQUIRED_SHARE = 0.5;
 export const ROUND_TICK_MS = 100;
 
 // ---------------------------------------------------------------------------
+// Movement and stamina (metres per second)
+// ---------------------------------------------------------------------------
+
+export const WALK_SPEED = 4;
+export const SPRINT_SPEED = 6.2;
+export const JUMP_SPEED = 5.9;
+
+export const STAMINA = {
+  /** Seconds of sprinting in a full bar. */
+  sprintSeconds: 8,
+  /** After stopping, this long before the bar refills. */
+  waitSeconds: 1.5,
+  /** Seconds from empty to full: about 12, faster standing still than walking. */
+  refillStandingSeconds: 10,
+  refillWalkingSeconds: 14,
+  /** Whoever ran empty can sprint again from here on (share of the bar). */
+  recoverAt: 0.3,
+  /** Just after running empty, walking is slower for a moment. */
+  slowSeconds: 3,
+  slowFactor: 0.85,
+  /** One jump (share of the bar). */
+  jumpCost: 0.05,
+  /** Breathing can be heard below this share, louder the emptier the bar. */
+  breathBelow: 0.65,
+  /** What the server lets pass beyond its own count, for delays: seconds of sprinting... */
+  graceSeconds: 1.2,
+  /** ...and how long until that allowance is whole again. */
+  graceRefillSeconds: 20,
+} as const;
+
+/** Whoever carries one of these can't sprint. The spare fuse takes both hands. */
+export const HEAVY_ITEMS = { fuse: true } as const;
+
+/** Basic infected (milestone 3): faster than a walk, slower than a sprint. */
+export const INFECTED_SPEED = 4.4;
+
+/**
+ * For the full map (milestone 4) and the lift (milestone 5): the longest ways in metres, measured
+ * along the corridors. `stamina.test.ts` checks that they fit the running speeds.
+ */
+export const FULL_MAP = { longestWay: 400, longestWayToLift: 230 } as const;
+export const LIFT = { arrivalSeconds: 60, openSeconds: 15 } as const;
+
+// ---------------------------------------------------------------------------
 // Walkie-talkies: the only way to talk during a round
 // ---------------------------------------------------------------------------
 
@@ -93,6 +137,8 @@ export const SOUND = {
   /** `full`: full volume up to here; `silent`: nothing from here on. */
   effects: { full: 2, silent: 30 },
   footsteps: { full: 1, silent: 16 },
+  /** Someone out of breath. */
+  breath: { full: 1, silent: 12 },
   machines: { full: 4, silent: 38 },
   /** A charging station at work. */
   charger: { full: 2, silent: 30 },

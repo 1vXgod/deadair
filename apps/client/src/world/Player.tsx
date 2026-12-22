@@ -3,12 +3,17 @@ import {
   EYE_OFFSET,
   GRAVITY,
   JUMP_SPEED,
+  maySprint,
   PLAYER_CENTER_Y as CENTER_Y,
   PLAYER_HALF_HEIGHT as HALF_HEIGHT,
   PLAYER_RADIUS as RADIUS,
   RESPAWN_Y,
+  restStamina,
+  spendStamina,
   SPRINT_SPEED,
+  STAMINA,
   WALK_SPEED,
+  walkSpeed,
 } from '@deadair/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import {
@@ -20,10 +25,13 @@ import {
 } from '@react-three/rapier';
 import { useEffect, useRef, type RefObject } from 'react';
 import { MathUtils, Vector3 } from 'three';
+import { Breathing } from './audio/breath';
 import { audio } from './audio/engine';
 import { STEP_VOLUME, stepSurface, STRIDE, waterDepth } from './audio/steps';
 import { activeIncident, useGameStore } from './game-store';
+import { roomConnection } from './net/room-store';
 import { SPAWN_POSITION, type PlayerSnapshot } from './player-state';
+import { carriesHeavy, myStamina } from './stamina';
 
 // Capsule: total height 1.8 m (2 × half-height + 2 × radius). Movement numbers are
 // shared with the server, which validates every position this controller reports.
@@ -32,6 +40,8 @@ const MAX_PITCH = 1.5;
 const BASE_LOOK_SPEED = 0.0022; // radians per pixel at sensitivity 1
 /** Water deeper than this lifts the player, so the eyes stay above the surface. */
 const FLOAT_DEPTH = 1.28;
+/** How quickly the pace changes between walking and sprinting (per second). */
+const PACE_EASE = 6;
 
 interface PlayerProps {
   keys: RefObject<Set<string>>;
@@ -75,6 +85,8 @@ export function Player({
   const fallSpeed = useRef(0);
   const jumpHeld = useRef(false);
   const stride = useRef(0);
+  const pace = useRef<number>(WALK_SPEED);
+  const breathing = useRef(new Breathing());
   const bobAmount = useRef(0);
   const dip = useRef(0);
   const look = useRef({ sensitivity: mouseSensitivity, active });
@@ -158,8 +170,22 @@ export function Player({
     if (input.has('KeyD') || input.has('ArrowRight')) wish.add(right);
     if (input.has('KeyA') || input.has('ArrowLeft')) wish.sub(right);
     const moving = wish.lengthSq() > 0;
-    const sprinting = moving && (input.has('ShiftLeft') || input.has('ShiftRight'));
-    if (moving) wish.normalize().multiplyScalar((sprinting ? SPRINT_SPEED : WALK_SPEED) * drag);
+    const heavy = carriesHeavy(useGameStore.getState().view, roomConnection.sessionId);
+    const sprinting =
+      moving && (input.has('ShiftLeft') || input.has('ShiftRight')) && maySprint(myStamina, heavy);
+    if (sprinting) spendStamina(myStamina, delta / STAMINA.sprintSeconds);
+    else restStamina(myStamina, delta, !moving);
+    // The pace eases, so running empty slows you down instead of stopping you.
+    pace.current = MathUtils.damp(
+      pace.current,
+      sprinting ? SPRINT_SPEED : walkSpeed(myStamina),
+      PACE_EASE,
+      delta,
+    );
+    if (moving) wish.normalize().multiplyScalar(pace.current * drag);
+    if (!cinematic) {
+      breathing.current.update(delta, myStamina.level, myStamina.exhausted, null);
+    }
 
     const blend = 1 - Math.exp(-ACCELERATION * delta);
     v.x += (wish.x - v.x) * blend;
@@ -173,6 +199,7 @@ export function Player({
       v.y = -1; // keep contact with the ground and slopes
       if (jumpPressed && !jumpHeld.current) {
         v.y = JUMP_SPEED * (depth > 0.4 ? 0.7 : 1);
+        spendStamina(myStamina, STAMINA.jumpCost);
         audio.footstep(current, stepSurface(current), 0.7);
       }
     } else {

@@ -366,6 +366,7 @@ export const en = {
   'game.radio.stationBusy': 'Charging station in use',
   'game.radio.stationNoPower': 'No power here. Start the generator',
   'game.radio.battery': 'Radio battery',
+  'game.stamina': 'Stamina',
   'game.evacuated': '{count} of {total} in the lift',
   'game.use.fuse.take': 'Take fuse',
   'game.use.fuse.install': 'Fit fuse',

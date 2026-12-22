@@ -37,7 +37,14 @@ import type { RoomService } from '../rooms/service.js';
 import { VoiceGate } from '../voice/gate.js';
 import type { VoiceAccess, VoiceService } from '../voice/livekit.js';
 import { RingBuffer, SlidingWindowLimiter } from './chat.js';
-import { createTrack, OffenceCounter, validateMove, type MovementTrack } from './movement.js';
+import {
+  apparentStamina,
+  createTrack,
+  OffenceCounter,
+  passTime,
+  validateMove,
+  type MovementTrack,
+} from './movement.js';
 import { createWorldState, PlayerState, type WorldState } from './state.js';
 
 /** What a joined client carries as `client.auth`. */
@@ -263,6 +270,8 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       player.loudness = 0;
       player.battery = 100;
       player.radioOn = true;
+      player.stamina = 100;
+      player.exhausted = false;
       player.connected = true;
       player.flashlight = false;
       player.escaped = false;
@@ -385,8 +394,13 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         y: dequantizePosition(move.y),
         z: dequantizePosition(move.z),
       };
-      const result = validateMove(member.track, next, move.state, now, (from, to) =>
-        facilityMoveError(this.round, from, to),
+      const result = validateMove(
+        member.track,
+        next,
+        move.state,
+        now,
+        (from, to) => facilityMoveError(this.round, from, to),
+        this.round.carriesHeavy(client.sessionId),
       );
       if (!result.ok) {
         const p = member.track.position;
@@ -410,6 +424,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         }
         return;
       }
+      member.track.winded = move.exhausted === true;
       player.x = move.x;
       player.y = move.y;
       player.z = move.z;
@@ -637,7 +652,12 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       // After the tick that ends the round too: the last one in is also out.
       for (const [sessionId, member] of this.members) {
         const player = this.state.players.get(sessionId);
-        if (player) player.escaped = this.round.isOut(member.track.position);
+        if (!player) continue;
+        player.escaped = this.round.isOut(member.track.position);
+        passTime(member.track, Date.now());
+        const { level, exhausted } = apparentStamina(member.track);
+        player.stamina = Math.floor(level * 20) * 5;
+        player.exhausted = exhausted;
       }
     }
 

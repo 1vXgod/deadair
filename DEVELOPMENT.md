@@ -39,6 +39,11 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 - **Sound in the building** (`apps/client/src/world/audio`): `graph.ts` is the chain every sound goes
   through, `packages/shared/src/game/acoustics.ts` works out distance, walls, doors and water. Voices are played
   only through this chain. Every change glides, because jumps are heard as clicks.
+- **Stamina** has one set of rules (`packages/shared/src/game/stamina.ts`). The client steers its own
+  bar every frame, so movement stays smooth. The server counts from the distance covered, never from
+  what the client claims (`apps/server/src/realtime/movement.ts`), and is slightly more generous, so
+  only a cheat is ever corrected. `apparentStamina` is what others hear as breathing, and what
+  enemies will hear.
 - **Charging stations** are drawn from `STATION_SPOTS` in `layout.ts`, each in a different part of
   the building.
 - **Crash screen.** Errors inside React show `Crash.tsx`. If the app can't even start,
@@ -58,9 +63,10 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 - `e2e/round.spec.ts`: two browsers win a round with real keys and physics. `loss.spec.ts`: a loss and
   a reload during the round. `multiplayer.spec.ts`: rooms, chat, reconnection, kick, voice.
   `radio.spec.ts`: talking, an empty battery and voice in the lobby, over a real LiveKit server.
-  `crash.spec.ts`: the crash screen.
+  `crash.spec.ts`: the crash screen. `sprint.spec.ts`: running empty, frame by frame.
 - `E2E_STACK=1` (2, 3, …) gives a run its own ports and database, so specs can run at the same time.
-  Two at once is comfortable. `E2E_SECOND=msedge` puts the second radio player in Edge.
+  Two at once is comfortable (about 6 minutes for everything). Take `test` from `e2e/helpers.ts`: it
+  closes the players' pages after each test, which would otherwise go on rendering. `E2E_SECOND=msedge` puts the second radio player in Edge.
 - `/dev/sound` (development only) plays every sound situation on a floor plan, and the radio down to
   an empty battery, for checking alone with headphones.
 - In development, `window.__deadairGame` lets the browser tests aim the view. It is not in builds.

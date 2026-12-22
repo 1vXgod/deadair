@@ -1,5 +1,25 @@
-import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import {
+  expect,
+  test as base,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test';
 import { CLIENT_URL, MAILPIT_URL } from './stack.js';
+
+const players: BrowserContext[] = [];
+
+/** Closes the players' pages after every test: open 3D pages go on rendering and slow down the next. */
+export const test = base.extend<{ tidy: void }>({
+  tidy: [
+    async ({ browserName: _ }, use) => {
+      await use();
+      await Promise.all(players.splice(0).map((context) => context.close()));
+    },
+    { auto: true },
+  ],
+});
 
 interface MailpitSearch {
   messages: { ID: string }[];
@@ -40,6 +60,7 @@ export async function registerVerified(
     // Firefox is told by its preferences instead (see browsers.ts).
     ...(browser.browserType().name() === 'chromium' ? { permissions: ['microphone'] } : {}),
   });
+  players.push(context);
   const page = await context.newPage();
   await page.goto('/register');
   await page.getByLabel('Email', { exact: true }).fill(email);

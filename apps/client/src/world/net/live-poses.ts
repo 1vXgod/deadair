@@ -17,10 +17,13 @@ export const livePoses = {
 };
 
 /** What the server tells about the others, keyed by user id. */
-export interface LiveVoice {
+export interface LiveBody {
   /** 0…1; 0 = not talking. */
   loudness: number;
   /** Percent. */
   battery: number;
+  /** 0…1. */
+  stamina: number;
+  exhausted: boolean;
 }
-export const liveVoices = new Map<string, LiveVoice>();
+export const liveBodies = new Map<string, LiveBody>();

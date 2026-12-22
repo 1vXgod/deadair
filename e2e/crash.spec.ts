@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { registerVerified, waitForRoom } from './helpers.js';
+import { expect, type Page } from '@playwright/test';
+import { registerVerified, waitForRoom, test } from './helpers.js';
 
 /** The browser gets this source instead of the real file, as if someone had broken it. */
 const breakFile = (page: Page, file: string, source: string) =>

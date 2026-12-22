@@ -1,8 +1,8 @@
 import { RADIO } from '../packages/shared/src/index.js';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
 import { launchBrowser } from './browsers.js';
 import { Driver } from './driver.js';
-import { registerVerified, startRound, voices, waitForRoom } from './helpers.js';
+import { registerVerified, startRound, voices, waitForRoom, test } from './helpers.js';
 
 const HEARD = 0.004;
 const SILENT = 0.0005;
@@ -75,7 +75,7 @@ test('three players: free voice in the lobby, only the radio in a round, silence
   browser,
   request,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const [a, b, c] = (
     await Promise.all([
       registerVerified(browser, request, 'rda'),
@@ -173,7 +173,7 @@ test('three players: free voice in the lobby, only the radio in a round, silence
 
   await test.step('results: everyone talks and hears again', async () => {
     for (const page of all)
-      await expect(page.getByTestId('results')).toBeVisible({ timeout: 80_000 });
+      await expect(page.getByTestId('results')).toBeVisible({ timeout: 125_000 });
     await a.keyboard.down('KeyV');
     await expectHeard(b, c);
     await a.keyboard.up('KeyV');

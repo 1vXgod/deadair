@@ -360,6 +360,7 @@ export const sq: Messages = {
   'game.radio.stationBusy': 'Stacioni është i zënë',
   'game.radio.stationNoPower': 'Këtu s’ka energji. Nis gjeneratorin',
   'game.radio.battery': 'Bateria e radios',
+  'game.stamina': 'Qëndrueshmëria',
   'game.evacuated': '{count} nga {total} në ashensor',
   'game.use.fuse.take': 'Merr siguresën',
   'game.use.fuse.install': 'Vendos siguresën',

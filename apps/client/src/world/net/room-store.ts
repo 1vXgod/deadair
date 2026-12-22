@@ -33,8 +33,9 @@ import { create } from 'zustand';
 import { api, isApiError, realtimeEndpoint, type ClientErrorCode } from '../../lib/api';
 import { gameSignals, resetGameStore, useGameStore, worldFx } from '../game-store';
 import { SnapshotBuffer } from './interpolation';
-import { liveVoices } from './live-poses';
+import { liveBodies } from './live-poses';
 import { parseNetSim, simulate, type NetSim } from './netsim';
+import { setMyStamina } from '../stamina';
 import { FULL_RADIO, setRadio } from './radio-store';
 
 /** Colyseus close code when automatic reconnection gave up. */
@@ -106,6 +107,9 @@ interface PlayerSchema extends Omit<PlayerView, 'sessionId'> {
   /** Percent. */
   battery: number;
   radioOn: boolean;
+  /** Percent. */
+  stamina: number;
+  exhausted: boolean;
 }
 /** Mirror of the server's GameState: enumerations as indexes, positions in centimetres. */
 interface GameSchema {
@@ -149,6 +153,15 @@ export interface LocalPose {
   /** Facing (radians). */
   yaw: number;
   state: MovementState;
+  /** Ran out of stamina. */
+  exhausted: boolean;
+}
+
+interface Correction {
+  x: number;
+  y: number;
+  z: number;
+  reason: string;
 }
 
 interface StoredSeat {
@@ -194,6 +207,8 @@ class RoomConnection {
   );
   /** Server position the local player must move to (spawn, restore or correction). */
   pendingTeleport: { x: number; y: number; z: number } | null = null;
+  /** Moves the server refused (for the browser tests: a fair player has none). */
+  readonly rejectedMoves: string[] = [];
 
   get sessionId(): string | null {
     return this.room?.sessionId ?? null;
@@ -288,9 +303,10 @@ class RoomConnection {
       z: quantizePosition(pose.z),
       yaw: quantizeYaw(pose.yaw),
       state: pose.state,
+      ...(pose.exhausted ? { exhausted: true } : {}),
     };
     // Send only changes: an idle player costs no bandwidth.
-    const key = `${message.x},${message.y},${message.z},${message.yaw},${message.state}`;
+    const key = `${message.x},${message.y},${message.z},${message.yaw},${message.state},${pose.exhausted}`;
     if (key === this.lastSent) return;
     this.lastSent = key;
     simulate(this.netsim, () => room.send(ROOM_MESSAGES.move, message));
@@ -371,7 +387,10 @@ class RoomConnection {
     room.onMessage(ROOM_EVENTS.error, ({ code }: { code: RoomErrorCode }) =>
       useRoomStore.setState({ chatError: code }),
     );
-    room.onMessage(ROOM_EVENTS.correction, (c: { x: number; y: number; z: number }) => {
+    room.onMessage(ROOM_EVENTS.correction, (c: Correction) => {
+      // A new round, or back in the lobby: rested. Anything else is a rejected move.
+      if (c.reason === 'round_start' || c.reason === 'lobby') setMyStamina();
+      else if (import.meta.env.DEV) this.rejectedMoves.push(c.reason);
       this.pendingTeleport = {
         x: dequantizePosition(c.x),
         y: dequantizePosition(c.y),
@@ -448,6 +467,7 @@ class RoomConnection {
         y: dequantizePosition(me.y),
         z: dequantizePosition(me.z),
       };
+      setMyStamina(me.stamina / 100, me.exhausted);
     }
     useRoomStore.setState({ status: 'connected', room: summary, sessionId: room.sessionId });
     this.onState(room.state);
@@ -519,7 +539,12 @@ class RoomConnection {
         setRadio({ battery: p.battery, on: p.radioOn });
         return;
       }
-      liveVoices.set(p.userId, { loudness: p.loudness / LOUDNESS_STEPS, battery: p.battery });
+      liveBodies.set(p.userId, {
+        loudness: p.loudness / LOUDNESS_STEPS,
+        battery: p.battery,
+        stamina: p.stamina / 100,
+        exhausted: p.exhausted,
+      });
       let buffer = this.buffers.get(sessionId);
       if (!buffer) {
         buffer = new SnapshotBuffer();
@@ -564,7 +589,7 @@ class RoomConnection {
     resetGameStore();
     this.pendingTeleport = null;
     this.buffers.clear();
-    liveVoices.clear();
+    liveBodies.clear();
     setRadio(FULL_RADIO);
   }
 }
@@ -579,6 +604,8 @@ export function storedRoomCode(): string | null {
 // Development builds expose read-only network state for the Playwright tests.
 if (import.meta.env.DEV && typeof window !== 'undefined') {
   (window as unknown as Record<string, unknown>).__deadairNet = {
+    rejectedMoves: () => roomConnection.rejectedMoves,
+    bodies: () => [...liveBodies.values()],
     remotePositions: () =>
       [...roomConnection.buffers.values()].map((buffer) => {
         const pose = buffer.latest();

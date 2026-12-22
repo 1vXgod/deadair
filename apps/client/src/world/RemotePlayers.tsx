@@ -18,15 +18,17 @@ import {
   Vector3,
   type Group,
 } from 'three';
+import { Breathing } from './audio/breath';
 import { audio } from './audio/engine';
 import { STEP_VOLUME, stepSurface, STRIDE } from './audio/steps';
 import { useGameStore } from './game-store';
 import { lerpAngle } from './net/interpolation';
-import { livePoses, liveVoices } from './net/live-poses';
+import { livePoses, liveBodies } from './net/live-poses';
 import { atStation, setRadio } from './net/radio-store';
 import { roomConnection, useRoomStore, type PlayerView } from './net/room-store';
 import { requestTeleport, type PlayerSnapshot } from './player-state';
 import { helmetColor } from './helmet';
+import { myStamina } from './stamina';
 import { Worker, type WorkerPose } from './Worker';
 
 const SEND_INTERVAL = 1 / NETWORK_TICK_HZ;
@@ -60,6 +62,7 @@ export function NetworkSync({ snapshot }: { snapshot: RefObject<PlayerSnapshot> 
       z: s.center.z,
       yaw: s.facing,
       state: s.movement,
+      exhausted: myStamina.exhausted,
     });
   });
   return null;
@@ -84,6 +87,7 @@ function RemotePlayer({ player }: { player: PlayerView }) {
   const facing = useRef<number | null>(null);
   const last = useRef(new Vector3());
   const stride = useRef(0);
+  const breathing = useRef(new Breathing());
   const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
   const carrying = useGameStore(
     (s) => s.view.fuse === 'carried' && s.view.fuseHolder === player.sessionId,
@@ -94,7 +98,7 @@ function RemotePlayer({ player }: { player: PlayerView }) {
     () => () => {
       livePoses.remote.delete(player.userId);
       livePoses.torches.delete(player.userId);
-      liveVoices.delete(player.userId);
+      liveBodies.delete(player.userId);
     },
     [player.userId],
   );
@@ -125,6 +129,11 @@ function RemotePlayer({ player }: { player: PlayerView }) {
       if (Math.floor(stride.current) !== before) {
         audio.footstep(sample, stepSurface(sample), STEP_VOLUME[state]);
       }
+    }
+
+    const vitals = liveBodies.get(player.userId);
+    if (vitals && player.connected && useGameStore.getState().view.phase === 'playing') {
+      breathing.current.update(delta, vitals.stamina, vitals.exhausted, sample);
     }
 
     let tracked = livePoses.remote.get(player.userId);

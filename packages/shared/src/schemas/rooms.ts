@@ -102,6 +102,8 @@ export const moveMessageSchema = z.strictObject({
     .min(0)
     .max(YAW_STEPS - 1),
   state: z.enum(MOVEMENT_STATES),
+  /** Out of breath, by the client's own count. Only used against the player: others hear it. */
+  exhausted: z.boolean().optional(),
 });
 
 export const chatMessageSchema = z.strictObject({

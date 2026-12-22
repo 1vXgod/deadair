@@ -37,6 +37,7 @@ import { createPlayerSnapshot } from './player-state';
 import { qualityPreset } from './quality';
 import { NetworkSync, OwnWorker, RemotePlayers } from './RemotePlayers';
 import { GAME_FOV, RENDERER } from './renderer';
+import { myStamina } from './stamina';
 
 /** `ui`: the pointer was released on purpose for the player list or a result. */
 type Mode = 'intro' | 'playing' | 'paused' | 'ui';
@@ -223,6 +224,7 @@ function Round({ code }: { code: string }) {
       look: (yaw: number, pitch: number) => Object.assign(snapshot.current, { yaw, pitch }),
       view: () => useGameStore.getState().view,
       document: () => useGameStore.getState().document,
+      stamina: () => ({ ...myStamina }),
       target: () => useTargetStore.getState().target?.id ?? null,
       setRoundSeconds: (seconds: number) => roomConnection.setRoundSeconds(seconds),
     };

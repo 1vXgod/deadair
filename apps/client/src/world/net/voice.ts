@@ -17,7 +17,7 @@ import { microphone } from '../audio/microphone';
 import { RadioReceiver } from '../audio/radio';
 import { VoiceChain } from '../audio/voice-chain';
 import { useGameStore } from '../game-store';
-import { liveVoices } from './live-poses';
+import { liveBodies } from './live-poses';
 import { useRadioStore } from './radio-store';
 import { roomConnection, useRoomStore } from './room-store';
 import { speakerVolume } from './speaker-volume';
@@ -313,7 +313,7 @@ class VoiceManager {
       if (playing) chain.update(volume, this.onAir?.userId === userId ? 'radio' : 'off');
       else chain.update(volume, present ? 'plain' : 'off');
     }
-    const battery = (this.onAir && liveVoices.get(this.onAir.userId)?.battery) ?? 100;
+    const battery = (this.onAir && liveBodies.get(this.onAir.userId)?.battery) ?? 100;
     this.radio?.update(this.onAir !== null, radioQuality((battery / 100) * RADIO.batterySeconds));
   }
 

@@ -6,10 +6,10 @@ import {
   type InteractableId,
   type RoomId,
 } from '../packages/shared/src/index.js';
-import { chromium, expect, test, type Browser } from '@playwright/test';
+import { chromium, expect, type Browser } from '@playwright/test';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './chromium-args.js';
 import { Driver } from './driver.js';
-import { registerVerified, startRound, voices, waitForRoom } from './helpers.js';
+import { registerVerified, startRound, voices, waitForRoom, test } from './helpers.js';
 
 let second: Browser;
 test.beforeAll(async () => {
@@ -162,6 +162,8 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
     // Only one of us can hold it, and the other one is told so.
     await expect.poll(async () => (await b.view()).fuse).toBe('carried');
     await shot('1-carrying');
+    // The fuse is heavy: with the sprint key held, A walks and gets its breath back.
+    const { level } = await a.stamina();
     if (fuseRoom === 'west') await a.run([-10, 0], [-7, 3]);
     else if (fuseRoom === 'hall') await a.run([4.8, 6.4]);
     else {
@@ -170,6 +172,7 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
     }
     await enter(a, 'generator');
     await a.run([32.4, -0.4]);
+    expect((await a.stamina()).level).toBeGreaterThanOrEqual(level);
     await a.use('generator.fuse', at('generator.fuse'));
     await expect.poll(async () => (await a.view()).fuse).toBe('installed');
   };

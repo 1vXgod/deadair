@@ -13,6 +13,7 @@ interface GameHook {
   look(yaw: number, pitch: number): void;
   view(): GameView;
   document(): string[] | null;
+  stamina(): { level: number; exhausted: boolean };
   target(): InteractableId | null;
   setRoundSeconds(seconds: number): void;
 }
@@ -32,6 +33,10 @@ export class Driver {
 
   document(): Promise<string[] | null> {
     return this.page.evaluate(() => (window as unknown as HookWindow).__deadairGame.document());
+  }
+
+  stamina() {
+    return this.page.evaluate(() => (window as unknown as HookWindow).__deadairGame.stamina());
   }
 
   /** Shorter than the lobby offers; the server still decides whether it is allowed. */

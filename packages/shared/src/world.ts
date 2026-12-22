@@ -1,6 +1,8 @@
+import { JUMP_SPEED } from './game/balance.js';
+
 /**
- * World and movement numbers shared by the client's character controller and the
- * server's movement validation, so both sides always agree.
+ * World and physics numbers shared by the client's character controller and the
+ * server's movement validation, so both sides always agree. Speeds are in `game/balance.ts`.
  */
 
 /** The site is a square from -WORLD_HALF_SIZE to +WORLD_HALF_SIZE (metres). */
@@ -12,9 +14,6 @@ export const WORLD_MAX_Y = 30;
 export const PLAYER_RADIUS = 0.35;
 export const PLAYER_HALF_HEIGHT = 0.55;
 
-export const WALK_SPEED = 3.4;
-export const SPRINT_SPEED = 5.8;
-export const JUMP_SPEED = 5.9;
 export const GRAVITY = 17;
 export const ACCELERATION = 14;
 export const RESPAWN_Y = -20;

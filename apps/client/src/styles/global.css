@@ -1420,6 +1420,42 @@ kbd {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+.gh-stamina {
+  position: absolute;
+  left: 50%;
+  bottom: 34px;
+  width: min(220px, 40vw);
+  height: 4px;
+  background: rgb(0 0 0 / 0.55);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 600ms;
+}
+.gh-stamina[data-shown='true'] {
+  opacity: 1;
+  transition-duration: 120ms;
+}
+.gh-stamina span {
+  display: block;
+  height: 100%;
+  background: var(--paper);
+  transform-origin: left;
+}
+.gh-stamina[data-exhausted='true'] span {
+  background: var(--coral);
+}
+/* While exhausted: from here on you can sprint again. */
+.gh-stamina i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--paper);
+  opacity: 0;
+}
+.gh-stamina[data-exhausted='true'] i {
+  opacity: 1;
+}
 .gh-bottom {
   position: absolute;
   left: 28px;

@@ -4,11 +4,12 @@ import { Icon } from '../../components/Icon';
 import { useT, type MessageKey } from '../../i18n';
 import { useGameStore } from '../game-store';
 import { useTargetStore } from '../hand-stores';
-import { liveVoices } from '../net/live-poses';
+import { liveBodies } from '../net/live-poses';
 import { useRadioStore, type AtStation } from '../net/radio-store';
 import { useRoomStore } from '../net/room-store';
 import { useVoiceStore, voice } from '../net/voice';
 import { formatClock } from './clock';
+import { StaminaBar } from './StaminaBar';
 
 type Condition = 'critical' | 'unstable' | 'evacuate';
 
@@ -239,7 +240,7 @@ function radioLevel(): number {
   if (speaker === '') return 0;
   if (speaker === sessionId) return voice.level;
   const player = players.find((p) => p.sessionId === speaker);
-  return (player && liveVoices.get(player.userId)?.loudness) ?? 0;
+  return (player && liveBodies.get(player.userId)?.loudness) ?? 0;
 }
 
 /** Bottom-left: the walkie-talkie. Battery, who is talking, and the station we stand at. */
@@ -330,6 +331,7 @@ export function GameHud({ playing }: { playing: boolean }) {
       <FacilityStatus />
       <Objectives />
       {playing && <Prompt />}
+      <StaminaBar />
       <Notices />
       <div className="gh-bottom">
         <CrewNews />

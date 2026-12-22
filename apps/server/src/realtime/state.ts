@@ -25,6 +25,10 @@ export const PlayerState = schema(
     battery: t.uint8(),
     /** False once it ran empty, until it has been charged again. */
     radioOn: t.boolean(),
+    /** How much sprinting is left, percent in steps of 5. Others hear it as breathing. */
+    stamina: t.uint8(),
+    /** Ran empty: can't sprint until some of it is back. */
+    exhausted: t.boolean(),
     /** False while the player is inside the reconnection window. */
     connected: t.boolean(),
     flashlight: t.boolean(),

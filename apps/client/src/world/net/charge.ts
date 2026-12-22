@@ -1,4 +1,4 @@
-import { liveVoices } from './live-poses';
+import { liveBodies } from './live-poses';
 import { useRadioStore } from './radio-store';
 import { useRoomStore } from './room-store';
 
@@ -7,5 +7,5 @@ export function chargeOf(sessionId: string): number {
   const { players, sessionId: me } = useRoomStore.getState();
   if (sessionId === me) return useRadioStore.getState().battery / 100;
   const player = players.find((p) => p.sessionId === sessionId);
-  return ((player && liveVoices.get(player.userId)?.battery) ?? 0) / 100;
+  return ((player && liveBodies.get(player.userId)?.battery) ?? 0) / 100;
 }

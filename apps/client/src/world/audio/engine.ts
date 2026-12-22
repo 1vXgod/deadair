@@ -404,6 +404,28 @@ class AudioEngine {
     }
   }
 
+  /**
+   * One breath in or out. `effort` 0…1. `at` is the middle of whoever breathes; null is this
+   * player's own breath, without a place.
+   */
+  breath(at: Point3 | null, effort: number, inhale: boolean, seconds: number) {
+    const p = at && { x: at.x, y: at.y + 0.7, z: at.z, reach: SOUND.breath };
+    const v = (0.03 + 0.3 * effort * effort) * (0.85 + Math.random() * 0.3) * (at ? 1.6 : 1);
+    if (inhale) {
+      this.burst(p, 'bandpass', 1500, seconds * 0.9, v * 0.6, {
+        q: 1.3,
+        slide: 1.5,
+        attack: seconds * 0.45,
+      });
+      return;
+    }
+    this.burst(p, 'bandpass', 1150, seconds, v, { q: 1, slide: 0.5, attack: seconds * 0.2 });
+    // Panting comes from the chest.
+    if (effort > 0.6) {
+      this.burst(p, 'bandpass', 430, seconds * 0.8, v * 0.8, { q: 2.5, attack: seconds * 0.15 });
+    }
+  }
+
   switchClunk(at: Point3) {
     this.burst(at, 'bandpass', 1500, 0.05, 0.6, { q: 2 });
     this.thud(at, 120, 0.4, 0.05);

@@ -1,7 +1,7 @@
-import { chromium, expect, test, type Browser } from '@playwright/test';
+import { chromium, expect, type Browser } from '@playwright/test';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './chromium-args.js';
 import { Driver } from './driver.js';
-import { enterPlay, registerVerified, startRound, waitForRoom } from './helpers.js';
+import { enterPlay, registerVerified, startRound, waitForRoom, test } from './helpers.js';
 
 let second: Browser;
 test.beforeAll(async () => {
