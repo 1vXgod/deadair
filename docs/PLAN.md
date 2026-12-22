@@ -4,17 +4,17 @@ What gets built next, in order. Work stops after every milestone so it can be pl
 milestone is committed and pushed. Balance values live in one file:
 `packages/shared/src/game/balance.ts`.
 
-| #   | Milestone                                                                                  | State                              |
-| --- | ------------------------------------------------------------------------------------------ | ---------------------------------- |
-| 1   | Radio as the only way to talk, 3D sound                                                    | Done                               |
-| 1b  | Limited sprint, straight after milestone 1                                                 | Done                               |
-| 1c  | Fixes: real breathing, flashlight with its own battery                                     | Done                               |
-| 2a  | Two floors, one staircase, sector names and signs                                          | Done                               |
-| 2b  | Teamwork test: three split tasks, puzzles, one computer, one injured worker, practice mode | Done                               |
-| 2c  | Real darkness without power, a locked view while charging, and a new interface             | Next, once the owner has tested 2b |
-| 3   | Infected workers, health, searching, hiding, tools, all injured workers                    | Planned                            |
-| 4   | The full map: six sectors on two floors and a basement                                     | Planned                            |
-| 5   | Levels: one facility that gets worse                                                       | Planned                            |
+| #   | Milestone                                                                                  | State   |
+| --- | ------------------------------------------------------------------------------------------ | ------- |
+| 1   | Radio as the only way to talk, 3D sound                                                    | Done    |
+| 1b  | Limited sprint, straight after milestone 1                                                 | Done    |
+| 1c  | Fixes: real breathing, flashlight with its own battery                                     | Done    |
+| 2a  | Two floors, one staircase, sector names and signs                                          | Done    |
+| 2b  | Teamwork test: three split tasks, puzzles, one computer, one injured worker, practice mode | Done    |
+| 2c  | Real darkness without power, a locked view while charging, and a new interface             | Next    |
+| 3   | Infected workers, health, searching, hiding, tools, all injured workers                    | Planned |
+| 4   | The full map: six sectors on two floors and a basement                                     | Planned |
+| 5   | Levels: one facility that gets worse                                                       | Planned |
 
 The owner has approved the sector plan, 5 split tasks and 3 puzzles for milestone 2:
 [MILESTONE-2.md](MILESTONE-2.md).
@@ -301,6 +301,8 @@ The locked view comes earlier, with 2c.
 - **Healing:** health doesn't come back by itself. A medkit restores 60, the lift ride between levels 30.
 - **Downed, not dead:** at 0 a player can still crawl slowly and call for help, but can't use items. After 45
   seconds without help they die and watch the others.
+- **The radio still works while downed,** but the voice is weak, and each second of talking takes 2 extra
+  seconds off that timer.
 - The third time a player goes down in one level, they die immediately.
 - Teammates' health is never on the screen. Up close it can be seen: limping, blood, and a short label when
   looking at them. Otherwise they have to say it on the radio.
@@ -377,11 +379,6 @@ The locked view comes earlier, with 2c.
 - Only players near him hear him or see the subtitles (English and Albanian).
 - The server decides everything about him when the round starts. The level can be completed even if all of
   them die.
-
-### To decide before milestone 3
-
-- Can a downed player still use the radio? Until the owner decides: no, it counts as an item, and the call for
-  help is a sound of the game that others hear in 3D, like the calls of the injured workers.
 
 ## 4 The full map
 
