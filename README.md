@@ -41,6 +41,36 @@ LiveKit only if their programs are in `.local/bin/`.
 **Email in development** never leaves your machine. Messages land in Mailpit
 (http://localhost:8125), and the server console prints every verification and password-reset link.
 
+## Play online with friends
+
+One command opens the game to friends from your own computer, without a rented server:
+
+```sh
+pnpm playtest:start       # shows the public link and the invite code
+pnpm playtest:stop        # ends it; the link stops working, the accounts stay
+```
+
+It runs a finished build of one commit in `.local/playtest`, with its own ports, database and accounts.
+Changes to the code don't reach it until `pnpm playtest:build` makes a new build and it is started again.
+
+Once, before the first time:
+
+1. Save [cloudflared](https://github.com/cloudflare/cloudflared/releases) in `.local/bin/`.
+2. Create a project at [LiveKit Cloud](https://cloud.livekit.io) and write its URL, API key and secret into
+   `.env.playtest`. The first start creates that file, together with an invite code. Git ignores it.
+   `pnpm playtest:start --no-voice` works without the keys, but then nobody hears anybody.
+
+Good to know:
+
+- Friends sign up with the invite code, a username and a password. No email address is asked for, so a
+  forgotten password can't be reset. The accounts for development don't exist there.
+- The link is new at every start. The computer has to stay on and awake.
+- The link leads to the game and to nothing else: the database, the files of the project and the `/dev` pages
+  can't be reached. Everything listens on this computer only.
+- The logs are in `.local/playtest/logs`. The one that ends in `server` holds the seed of every round.
+- Cloudflare's free addresses come without any guarantee. LiveKit's free plan has a limit of minutes per
+  month, counted for every player in voice.
+
 ## Test
 
 ```sh
@@ -67,7 +97,8 @@ You need:
   `index.html`), and forward `/api/*` to the server **without** the `/api` prefix, WebSockets
   included. Microphone access and the login cookie both require HTTPS.
 - **PostgreSQL 16** with backups.
-- **Redis**. The server does not start in production without it.
+- **Redis**. The server does not start in production without it, unless `SINGLE_PROCESS=true` promises that
+  there is only one server process.
 - **Email**: a [Resend](https://resend.com) key or any SMTP server, and a sending domain you have
   verified with them. Players must verify their email before they can play.
 - **LiveKit** for voice: LiveKit Cloud or your own server. Without it the game runs without voice.
@@ -88,6 +119,7 @@ Environment variables (all are described in `.env.example`):
 | `RESEND_API_KEY`                                                      | For Resend                                                             |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | For SMTP                                                               |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`                | `wss://…` and its key pair; all three or none                          |
+| `INVITE_CODE`                                                         | Optional: only who knows it can sign up, and no email is needed        |
 
 Leave `RATE_LIMIT_MULTIPLIER`, `MIN_PLAYERS` and `ROUND_SEED` unset, and never run `db:seed` on a production
 database.

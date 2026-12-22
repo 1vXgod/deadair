@@ -6,11 +6,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { createConnection } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
-import { loadEmbeddedPostgres } from '../embedded.js';
+import { portInUse, startLocalServer, type LocalServer } from '../local-server.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const localDir = join(repoRoot, '.local');
@@ -19,17 +17,6 @@ const PG_PORT = 5532;
 const PG_USER = 'deadair';
 const PG_PASSWORD = 'deadair';
 const PG_DATABASE = 'deadair';
-
-function portInUse(port: number): Promise<boolean> {
-  return new Promise((done) => {
-    const socket = createConnection({ port, host: '127.0.0.1' });
-    socket.once('connect', () => {
-      socket.destroy();
-      done(true);
-    });
-    socket.once('error', () => done(false));
-  });
-}
 
 /** An optional helper program: from its environment variable, or .local/bin. */
 function findBinary(name: string, override: string | undefined): string | undefined {
@@ -47,38 +34,22 @@ if (await portInUse(PG_PORT)) {
   process.exit(1);
 }
 
-let EmbeddedPostgres;
-try {
-  EmbeddedPostgres = await loadEmbeddedPostgres(
-    'Use Docker or an external PostgreSQL (e.g. Neon) and set DATABASE_URL instead.',
-  );
-} catch (error) {
-  console.error((error as Error).message);
-  process.exit(1);
-}
-
-const postgres = new EmbeddedPostgres({
-  databaseDir: pgDataDir,
-  user: PG_USER,
-  password: PG_PASSWORD,
-  port: PG_PORT,
-  persistent: true,
-  onLog: () => {},
-});
-
 if (!existsSync(join(pgDataDir, 'PG_VERSION'))) {
   console.info('Initialising PostgreSQL data directory in .local/postgres ...');
-  await postgres.initialise();
 }
-await postgres.start();
-
-const admin = new pg.Client({
-  connectionString: `postgres://${PG_USER}:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/postgres`,
-});
-await admin.connect();
-const exists = await admin.query('select 1 from pg_database where datname = $1', [PG_DATABASE]);
-if (exists.rowCount === 0) await admin.query(`create database ${PG_DATABASE}`);
-await admin.end();
+let postgres: LocalServer;
+try {
+  postgres = await startLocalServer({
+    dataDir: pgDataDir,
+    port: PG_PORT,
+    user: PG_USER,
+    password: PG_PASSWORD,
+    database: PG_DATABASE,
+  });
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'PostgreSQL did not start.');
+  process.exit(1);
+}
 console.info(
   `PostgreSQL 16 ready: postgres://${PG_USER}:${PG_PASSWORD}@localhost:${PG_PORT}/${PG_DATABASE}`,
 );

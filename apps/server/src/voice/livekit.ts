@@ -42,9 +42,25 @@ function permission({ talk, hear }: VoiceAccess) {
   };
 }
 
+function roomClient({ url, apiKey, apiSecret }: LiveKitConfig): RoomServiceClient {
+  return new RoomServiceClient(url.replace(/^ws(s?):\/\//, 'http$1://'), apiKey, apiSecret);
+}
+
+/** Whether LiveKit answers, and accepts the key and the secret. */
+export async function checkLiveKit(
+  config: LiveKitConfig,
+): Promise<'ok' | 'refused' | 'unreachable'> {
+  try {
+    await roomClient(config).listRooms();
+    return 'ok';
+  } catch (error) {
+    const { status } = error as { status?: number };
+    return status === 401 || status === 403 ? 'refused' : 'unreachable';
+  }
+}
+
 export function createVoiceService(config: LiveKitConfig): VoiceService {
-  const httpUrl = config.url.replace(/^ws(s?):\/\//, 'http$1://');
-  const rooms = new RoomServiceClient(httpUrl, config.apiKey, config.apiSecret);
+  const rooms = roomClient(config);
 
   return {
     url: config.url,

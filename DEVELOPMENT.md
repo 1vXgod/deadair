@@ -96,6 +96,17 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 - **Crash screen.** Errors inside React show `Crash.tsx`. If the app can't even start,
   `apps/client/public/crash.js` shows the message. It is a separate plain script so that a broken
   build can't break it too.
+- **Online playtest** (`apps/server/src/playtest`, started by `scripts/playtest.mjs`): friends → Cloudflare →
+  `gateway.ts` → game server → database. The gateway is the only thing the public address reaches. It serves
+  the built client from memory by a list of known files and passes `/api` on; a new kind of file in the build
+  has to be added to its `TYPES`. `host.ts` runs in the background and starts everything, `cli.ts` talks to it
+  over a named pipe, `supervisor.ts` starts the server again after a crash. The server runs as in production,
+  with settings of its own: never let it start in the project's folder, or it reads `.env`.
+- **Invited players.** With `INVITE_CODE` the server registers people by code and username, and the routes
+  that need an email address don't exist. The client asks `/auth/signup` which kind of server it is on. Texts
+  whose name starts with `invited.` then replace the normal ones (`useT`).
+- **PostgreSQL** for `services:local` and the playtest comes from `packages/db/src/local-server.ts`. It is ended
+  with `pg_ctl`: killing it on Windows can leave a process behind that keeps the port.
 - `react-hooks/immutability` is off for `apps/client/src/world/**/*.tsx` only: three.js objects are
   changed every frame by design.
 
@@ -126,6 +137,8 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
   voice in the lobby, over a real LiveKit server. `crash.spec.ts`: the crash screen. `sprint.spec.ts`: running
   empty, frame by frame, and the breathing. `flashlight.spec.ts`: off at the start, the hint, the battery, and
   what a team mate sees.
+- `apps/server/test/playtest.test.ts`: what the public address must not give away, the real address of
+  visitors, WebSockets, the settings file, restarts. `invite.test.ts`: signing up with a code.
 - `E2E_STACK=1` (2, 3, …) gives a run its own ports and database, so specs can run at the same time. Two at
   once is comfortable, but `round`, `stairs` and `sprint` measure timing: run those with nothing beside them.
   Take `test` from `e2e/helpers.ts`: it closes the players' pages after each test, which would otherwise go on

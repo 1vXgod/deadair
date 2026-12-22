@@ -21,7 +21,10 @@
     "db:generate": "pnpm --filter @deadair/db generate",
     "db:migrate": "pnpm --filter @deadair/db migrate",
     "db:seed": "pnpm --filter @deadair/db seed",
-    "services:local": "pnpm --filter @deadair/db services:local"
+    "services:local": "pnpm --filter @deadair/db services:local",
+    "playtest:build": "node scripts/playtest.mjs build",
+    "playtest:start": "node scripts/playtest.mjs start",
+    "playtest:stop": "node scripts/playtest.mjs stop"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

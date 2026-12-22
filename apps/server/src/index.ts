@@ -44,6 +44,9 @@ async function shutdown(signal: string) {
 }
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
+// Windows has no such signals. A parent process with a channel to this one closes that instead
+// (the online playtest does), and then it also ends when the parent is gone.
+if (process.connected) process.once('disconnect', () => void shutdown('disconnect'));
 
 try {
   await server.listen({ host: config.host, port: config.port });

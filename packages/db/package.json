@@ -10,6 +10,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./local-server": {
+      "@deadair/source": "./src/local-server.ts",
+      "types": "./dist/local-server.d.ts",
+      "default": "./dist/local-server.js"
+    },
     "./testing": {
       "@deadair/source": "./src/testing/index.ts",
       "types": "./dist/testing/index.d.ts",
