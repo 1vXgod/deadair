@@ -1,4 +1,4 @@
-import { useNavigate, useSearchParams, Link } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Alert } from '../components/Feedback';
 import { AuthLayout } from '../components/layouts';
 import { ForgotPasswordForm } from '../features/auth/ForgotPasswordForm';
@@ -6,6 +6,7 @@ import { LoginForm } from '../features/auth/LoginForm';
 import { RegisterForm } from '../features/auth/RegisterForm';
 import { useT } from '../i18n';
 import { safeNext } from '../lib/navigation';
+import { useAuthStore } from '../stores/auth';
 
 export function LoginPage() {
   const t = useT();
@@ -45,6 +46,8 @@ export function RegisterPage() {
 
 export function ForgotPasswordPage() {
   const t = useT();
+  const invite = useAuthStore((state) => state.invite);
+  if (invite) return <Navigate to="/login" replace />;
   return (
     <AuthLayout>
       <header className="auth-card__header">

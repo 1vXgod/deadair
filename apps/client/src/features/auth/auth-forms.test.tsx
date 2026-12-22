@@ -46,7 +46,7 @@ function renderWithRouter(ui: ReactElement) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useAuthStore.setState({ status: 'anonymous', user: null, error: null });
+  useAuthStore.setState({ status: 'anonymous', user: null, error: null, invite: false });
   useSettingsStore.setState({ settings: null, status: 'idle', language: 'en' });
 });
 
@@ -161,6 +161,58 @@ describe('RegisterForm', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'a long passphrase');
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
     expect(await screen.findByText('That username is taken.')).toBeInTheDocument();
+  });
+});
+
+describe('on a server for invited players', () => {
+  beforeEach(() => useAuthStore.setState({ invite: true }));
+
+  it('signs up with a code, a name and a password, without an email address', async () => {
+    mocked.register.mockResolvedValue({ ...user, emailVerified: true });
+    const onSuccess = vi.fn();
+    renderWithRouter(<RegisterForm onSuccess={onSuccess} />);
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Username'), 'ada');
+    await userEvent.type(screen.getByLabelText('Password'), 'a long passphrase');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('Enter your invite code.')).toBeInTheDocument();
+    expect(mocked.register).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText('Invite code'), ' k7qm-4xwd ');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(mocked.register).toHaveBeenCalledWith({
+      inviteCode: 'k7qm-4xwd',
+      username: 'ada',
+      password: 'a long passphrase',
+    });
+  });
+
+  it('says so when the code is wrong', async () => {
+    mocked.register.mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'Wrong code', {
+        fields: { inviteCode: 'invite.wrong' },
+      }),
+    );
+    renderWithRouter(<RegisterForm onSuccess={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText('Invite code'), 'K7QM-4XWE');
+    await userEvent.type(screen.getByLabelText('Username'), 'ada');
+    await userEvent.type(screen.getByLabelText('Password'), 'a long passphrase');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('That invite code isn’t right.')).toBeInTheDocument();
+  });
+
+  it('logs in with the name, and never mentions an email address', async () => {
+    mocked.login.mockRejectedValue(new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid credentials'));
+    const { container } = renderWithRouter(<LoginForm onSuccess={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText('Enter your username.')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Username'), 'ada');
+    await userEvent.type(screen.getByLabelText('Password'), 'nope');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong username or password.');
+    expect(screen.queryByText('Forgot password?')).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/email/i);
   });
 });
 

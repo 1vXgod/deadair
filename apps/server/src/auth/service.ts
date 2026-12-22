@@ -2,6 +2,7 @@ import {
   EMAIL_VERIFICATION_TTL_MS,
   PASSWORD_RESET_TTL_MS,
   normalizeEmail,
+  normalizeInviteCode,
   type AuthUser,
   type FieldErrors,
   type RegisterData,
@@ -26,7 +27,7 @@ import type { Mailer } from '../mail/index.js';
 import { passwordResetEmail, verificationEmail } from '../mail/templates.js';
 import type { PasswordHasher } from './password.js';
 import type { SessionService } from './sessions.js';
-import { generateToken, hashToken } from './tokens.js';
+import { generateToken, hashToken, sameSecret } from './tokens.js';
 
 export interface ClientMeta {
   userAgent?: string | undefined;
@@ -77,7 +78,36 @@ export class AuthService {
   // Registration and login
   // -------------------------------------------------------------------------
 
-  async register(data: RegisterData, meta: ClientMeta): Promise<SessionResult> {
+  /**
+   * With an invite code, on a server that asks for one. The email column is filled with an
+   * address that can't exist (".invalid"), and the account may play at once.
+   */
+  async registerInvited(
+    data: { inviteCode: string; username: string; password: string },
+    meta: ClientMeta,
+  ): Promise<SessionResult> {
+    const { inviteCode } = this.deps.config;
+    // First the code: without it nobody learns which names are taken.
+    if (!inviteCode || !sameSecret(normalizeInviteCode(data.inviteCode), inviteCode)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'This invite code is not right.', {
+        fields: { inviteCode: 'invite.wrong' },
+      });
+    }
+    const { username, password } = data;
+    const email = `${username.toLowerCase()}@invited.invalid`;
+    return this.createAccount({ email, username, password }, meta, new Date());
+  }
+
+  register(data: RegisterData, meta: ClientMeta): Promise<SessionResult> {
+    return this.createAccount(data, meta, null);
+  }
+
+  /** `emailVerifiedAt` null: the address gets a link to confirm it. */
+  private async createAccount(
+    data: RegisterData,
+    meta: ClientMeta,
+    emailVerifiedAt: Date | null,
+  ): Promise<SessionResult> {
     const { db, hasher, sessions } = this.deps;
 
     // Fast path that reports both fields at once. The unique indexes below are the
@@ -104,22 +134,23 @@ export class AuthService {
 
     const passwordHash = await hasher.hash(data.password);
 
-    let created: { user: User; verificationToken: string; session: SessionResult['session'] };
+    let created: {
+      user: User;
+      verificationToken: string | null;
+      session: SessionResult['session'];
+    };
     try {
       created = await db.transaction(async (tx) => {
         const [user] = await tx
           .insert(users)
-          .values({ email: data.email, username: data.username, passwordHash })
+          .values({ email: data.email, username: data.username, passwordHash, emailVerifiedAt })
           .returning();
         if (!user) throw new Error('Insert returned no user');
         await tx.insert(profiles).values({ userId: user.id, displayName: data.username });
         await tx.insert(userSettings).values({ userId: user.id });
-        const verificationToken = await this.issueToken(
-          tx,
-          emailVerificationTokens,
-          user.id,
-          EMAIL_VERIFICATION_TTL_MS,
-        );
+        const verificationToken = emailVerifiedAt
+          ? null
+          : await this.issueToken(tx, emailVerificationTokens, user.id, EMAIL_VERIFICATION_TTL_MS);
         const session = await sessions.create(user.id, meta, tx);
         return { user, verificationToken, session };
       });
@@ -133,7 +164,9 @@ export class AuthService {
       throw error;
     }
 
-    this.sendVerificationEmail(created.user, created.verificationToken);
+    if (created.verificationToken) {
+      this.sendVerificationEmail(created.user, created.verificationToken);
+    }
     return { user: toAuthUser(created.user), session: created.session };
   }
 

@@ -3,6 +3,7 @@ import {
   authResponseSchema,
   blockListResponseSchema,
   isApiErrorCode,
+  signupResponseSchema,
   joinRoomResponseSchema,
   roomListResponseSchema,
   roomResponseSchema,
@@ -15,6 +16,7 @@ import {
   type AuthUser,
   type BlockListResponse,
   type CreateRoomInput,
+  type InviteRegisterInput,
   type JoinRoomResponse,
   type RoomSummary,
   type UpdateRoomInput,
@@ -24,6 +26,7 @@ import {
   type PublicProfile,
   type RegisterInput,
   type Settings,
+  type SignupResponse,
   type UpdateProfileInput,
   type UpdateSettingsInput,
 } from '@deadair/shared';
@@ -116,7 +119,8 @@ async function request<S extends z.ZodType>(
 
 export const api = {
   me: async (): Promise<AuthUser> => (await request('GET', '/auth/me', authResponseSchema)).user,
-  register: async (input: RegisterInput): Promise<AuthUser> =>
+  signup: (): Promise<SignupResponse> => request('GET', '/auth/signup', signupResponseSchema),
+  register: async (input: RegisterInput | InviteRegisterInput): Promise<AuthUser> =>
     (await request('POST', '/auth/register', authResponseSchema, input)).user,
   login: async (input: LoginInput): Promise<AuthUser> =>
     (await request('POST', '/auth/login', authResponseSchema, input)).user,

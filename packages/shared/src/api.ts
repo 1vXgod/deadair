@@ -72,6 +72,9 @@ export const authUserSchema = z.object({
 
 export const authResponseSchema = z.object({ user: authUserSchema });
 
+/** How to get an account here: with an email address, or with an invite code and no email. */
+export const signupResponseSchema = z.object({ invite: z.boolean() });
+
 /** The signed-in user's own profile. `ojroBalance` is read-only for clients. */
 export const ownProfileSchema = z.object({
   username: z.string(),
@@ -148,6 +151,7 @@ export type BlockListResponse = z.infer<typeof blockListResponseSchema>;
 export type VoiceTokenResponse = z.infer<typeof voiceTokenResponseSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
 export type AuthResponse = z.infer<typeof authResponseSchema>;
+export type SignupResponse = z.infer<typeof signupResponseSchema>;
 export type OwnProfile = z.infer<typeof ownProfileSchema>;
 export type OwnProfileResponse = z.infer<typeof ownProfileResponseSchema>;
 export type PublicProfile = z.infer<typeof publicProfileSchema>;

@@ -1,4 +1,4 @@
-import type { AuthUser, LoginInput, RegisterInput } from '@deadair/shared';
+import type { AuthUser, InviteRegisterInput, LoginInput, RegisterInput } from '@deadair/shared';
 import { create } from 'zustand';
 import { api, ApiError, onUnauthorized } from '../lib/api';
 import { useSettingsStore } from './settings';
@@ -9,10 +9,12 @@ interface AuthState {
   status: AuthStatus;
   user: AuthUser | null;
   error: ApiError | null;
+  /** This server is for invited players: accounts need its code, and no email address. */
+  invite: boolean;
   /** Resolves the current session on app start. */
   bootstrap: () => Promise<void>;
   login: (input: LoginInput) => Promise<AuthUser>;
-  register: (input: RegisterInput) => Promise<AuthUser>;
+  register: (input: RegisterInput | InviteRegisterInput) => Promise<AuthUser>;
   logout: () => Promise<void>;
   /** Re-reads /auth/me (e.g. after verifying the email). */
   refreshUser: () => Promise<void>;
@@ -23,26 +25,31 @@ function signedIn(user: AuthUser) {
   void useSettingsStore.getState().load();
 }
 
+/** Not signed in is a normal answer. */
+function nobody(error: unknown): null {
+  if (error instanceof ApiError && error.status === 401) return null;
+  throw error;
+}
+
 export const useAuthStore = create<AuthState>()((set, get) => ({
   status: 'idle',
   user: null,
   error: null,
+  invite: false,
 
   bootstrap: async () => {
     if (get().status === 'loading') return;
     set({ status: 'loading', error: null });
     try {
-      signedIn(await api.me());
+      const [user, { invite }] = await Promise.all([api.me().catch(nobody), api.signup()]);
+      set({ invite });
+      if (user) signedIn(user);
+      else set({ status: 'anonymous', user: null });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        set({ status: 'anonymous', user: null });
-      } else {
-        set({
-          status: 'error',
-          error:
-            error instanceof ApiError ? error : new ApiError(0, 'NETWORK_ERROR', String(error)),
-        });
-      }
+      set({
+        status: 'error',
+        error: error instanceof ApiError ? error : new ApiError(0, 'NETWORK_ERROR', String(error)),
+      });
     }
   },
 

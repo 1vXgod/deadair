@@ -23,6 +23,8 @@ export function ProfilePage() {
   const errorMessage = useErrorMessage();
   const bioId = useId();
   const user = useAuthStore((state) => state.user);
+  /** Invited players have no email address. */
+  const invite = useAuthStore((state) => state.invite);
   const errors = useFormErrors<'displayName' | 'bio'>();
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
   const [profile, setProfile] = useState<OwnProfile | null>(null);
@@ -116,17 +118,19 @@ export function ProfilePage() {
               <dt>{t('profile.username')}</dt>
               <dd>@{profile.username}</dd>
             </div>
-            <div>
-              <dt>{t('profile.email')}</dt>
-              <dd>
-                {user?.email}{' '}
-                {user?.emailVerified ? (
-                  <span className="badge badge--ok">{t('profile.verified')}</span>
-                ) : (
-                  <span className="badge badge--warn">{t('profile.unverified')}</span>
-                )}
-              </dd>
-            </div>
+            {!invite && (
+              <div>
+                <dt>{t('profile.email')}</dt>
+                <dd>
+                  {user?.email}{' '}
+                  {user?.emailVerified ? (
+                    <span className="badge badge--ok">{t('profile.verified')}</span>
+                  ) : (
+                    <span className="badge badge--warn">{t('profile.unverified')}</span>
+                  )}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>{t('profile.memberSince')}</dt>
               <dd>{formatDate(profile.createdAt, language)}</dd>

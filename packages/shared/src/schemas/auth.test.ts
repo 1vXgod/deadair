@@ -3,9 +3,11 @@ import { fieldErrorsFromZod } from '../validation.js';
 import {
   emailSchema,
   forgotPasswordSchema,
+  inviteRegisterSchema,
   isPasswordTooSimilar,
   loginSchema,
   newPasswordSchema,
+  normalizeInviteCode,
   registerSchema,
   resetPasswordSchema,
   tokenSchema,
@@ -41,6 +43,33 @@ describe('emailSchema', () => {
     [`${'a'.repeat(250)}@x.com`, 'email.tooLong'],
   ])('rejects %j with %s', (value, message) => {
     expect(firstMessage(emailSchema, value)).toBe(message);
+  });
+});
+
+describe('invite codes', () => {
+  const invited = { inviteCode: ' k7qm-4xwd ', username: 'Ana', password: 'a long passphrase' };
+
+  it('ignores case, spaces and dashes', () => {
+    for (const code of ['K7QM-4XWD', 'k7qm4xwd', ' k7qm 4xwd ', 'K7QM–4XWD']) {
+      expect(normalizeInviteCode(code)).toBe('K7QM4XWD');
+    }
+  });
+
+  it('sign up with a name and a password, without an email address', () => {
+    expect(inviteRegisterSchema.parse(invited)).toEqual({ ...invited, inviteCode: 'k7qm-4xwd' });
+    const { inviteCode: _, ...without } = invited;
+    expect(firstMessage(inviteRegisterSchema, without)).toBe('invite.required');
+    expect(firstMessage(inviteRegisterSchema, { ...invited, inviteCode: ' ' })).toBe(
+      'invite.required',
+    );
+    expect(inviteRegisterSchema.safeParse({ ...invited, email: 'a@b.co' }).success).toBe(false);
+    expect(
+      firstMessage(inviteRegisterSchema, {
+        ...invited,
+        username: 'Passphrase',
+        password: 'passphrase',
+      }),
+    ).toBe('password.tooSimilar');
   });
 });
 

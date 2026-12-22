@@ -11,6 +11,8 @@ import { useFormErrors } from './useFormErrors';
 export function LoginForm({ onSuccess }: { onSuccess: (user: AuthUser) => void }) {
   const t = useT();
   const login = useAuthStore((state) => state.login);
+  /** Invited players have no email address that a link could be sent to. */
+  const invite = useAuthStore((state) => state.invite);
   const errors = useFormErrors<'identifier' | 'password'>();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -62,9 +64,11 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: AuthUser) => void }
         }}
         error={errors.fieldError('password')}
       />
-      <div className="auth-card__links">
-        <Link to="/forgot-password">{t('auth.login.forgot')}</Link>
-      </div>
+      {!invite && (
+        <div className="auth-card__links">
+          <Link to="/forgot-password">{t('auth.login.forgot')}</Link>
+        </div>
+      )}
       <Button type="submit" variant="primary" size="lg" block loading={submitting}>
         {submitting ? t('auth.login.submitting') : t('auth.login.submit')}
       </Button>

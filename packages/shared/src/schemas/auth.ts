@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   EMAIL_MAX_LENGTH,
+  INVITE_CODE_MAX_LENGTH,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   RESERVED_USERNAMES,
@@ -72,6 +73,28 @@ export const registerSchema = z
     path: ['password'],
   });
 
+/** "k7qm 4xwd" and "K7QM-4XWD" are the same invite code. */
+export function normalizeInviteCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export const inviteCodeSchema = stringField('invite.required', 'invite.wrong')
+  .trim()
+  .min(1, 'invite.required')
+  .max(INVITE_CODE_MAX_LENGTH, 'invite.wrong');
+
+/** Signing up on a server for invited players: with its code, and without an email address. */
+export const inviteRegisterSchema = z
+  .strictObject({
+    inviteCode: inviteCodeSchema,
+    username: usernameSchema,
+    password: newPasswordSchema,
+  })
+  .refine((data) => !isPasswordTooSimilar(data.password, data.username, ''), {
+    error: 'password.tooSimilar',
+    path: ['password'],
+  });
+
 export const loginSchema = z.strictObject({
   /** Email address or username. */
   identifier: stringField('identifier.required', 'identifier.required')
@@ -95,6 +118,7 @@ export const resetPasswordSchema = z.strictObject({
 
 export type RegisterInput = z.input<typeof registerSchema>;
 export type RegisterData = z.output<typeof registerSchema>;
+export type InviteRegisterInput = z.input<typeof inviteRegisterSchema>;
 export type LoginInput = z.input<typeof loginSchema>;
 export type VerifyEmailInput = z.input<typeof verifyEmailSchema>;
 export type ForgotPasswordInput = z.input<typeof forgotPasswordSchema>;

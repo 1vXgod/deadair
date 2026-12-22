@@ -1,6 +1,7 @@
 import type { Language } from '@deadair/shared';
 import { useCallback, useEffect } from 'react';
 import { ApiError } from '../lib/api';
+import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { en, type MessageKey, type Messages } from './en';
 import { sq } from './sq';
@@ -34,12 +35,16 @@ export function useLanguage(): Language {
   return useSettingsStore((state) => state.language);
 }
 
-/** Returns a translate function bound to the current UI language. */
+/** Returns a translate function bound to the current UI language and to the kind of server. */
 export function useT() {
   const language = useLanguage();
+  const invite = useAuthStore((state) => state.invite);
   return useCallback(
-    (key: MessageKey, vars?: TranslateVars) => translate(language, key, vars),
-    [language],
+    (key: MessageKey, vars?: TranslateVars) => {
+      const own = `invited.${key}`;
+      return translate(language, invite && isMessageKey(own) ? own : key, vars);
+    },
+    [language, invite],
   );
 }
 

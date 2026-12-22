@@ -4,6 +4,8 @@ import {
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
   emailSchema,
+  inviteCodeSchema,
+  inviteRegisterSchema,
   newPasswordSchema,
   registerSchema,
   usernameSchema,
@@ -18,9 +20,16 @@ import { useAuthStore } from '../../stores/auth';
 import { PasswordStrength } from './PasswordStrength';
 import { useFormErrors } from './useFormErrors';
 
-type Field = 'email' | 'username' | 'password';
+type Field = 'inviteCode' | 'email' | 'username' | 'password';
 
-const fieldSchemas = { email: emailSchema, username: usernameSchema, password: newPasswordSchema };
+const fieldSchemas = {
+  inviteCode: inviteCodeSchema,
+  email: emailSchema,
+  username: usernameSchema,
+  password: newPasswordSchema,
+};
+const NONE = { inviteCode: '', email: '', username: '', password: '' };
+const UNTOUCHED = { inviteCode: false, email: false, username: false, password: false };
 
 /** First validation message for a single field, or undefined when valid. */
 function liveMessage(field: Field, value: string): string | undefined {
@@ -31,17 +40,11 @@ function liveMessage(field: Field, value: string): string | undefined {
 export function RegisterForm({ onSuccess }: { onSuccess: (user: AuthUser) => void }) {
   const t = useT();
   const register = useAuthStore((state) => state.register);
+  /** Then the code takes the place of the email address. */
+  const invite = useAuthStore((state) => state.invite);
   const server = useFormErrors<Field>();
-  const [values, setValues] = useState<Record<Field, string>>({
-    email: '',
-    username: '',
-    password: '',
-  });
-  const [touched, setTouched] = useState<Record<Field, boolean>>({
-    email: false,
-    username: false,
-    password: false,
-  });
+  const [values, setValues] = useState<Record<Field, string>>(NONE);
+  const [touched, setTouched] = useState<Record<Field, boolean>>(UNTOUCHED);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -80,7 +83,10 @@ export function RegisterForm({ onSuccess }: { onSuccess: (user: AuthUser) => voi
     event.preventDefault();
     setSubmitted(true);
     server.reset();
-    const parsed = registerSchema.safeParse(values);
+    const { inviteCode, email, ...account } = values;
+    const parsed = invite
+      ? inviteRegisterSchema.safeParse({ inviteCode, ...account })
+      : registerSchema.safeParse({ email, ...account });
     if (!parsed.success) {
       server.fromZod(parsed.error);
       return;
@@ -99,20 +105,36 @@ export function RegisterForm({ onSuccess }: { onSuccess: (user: AuthUser) => voi
   return (
     <form className="form" onSubmit={(event) => void handleSubmit(event)} noValidate>
       {server.formError && <Alert tone="error">{server.formError}</Alert>}
-      <TextField
-        label={t('auth.register.email')}
-        name="email"
-        type="email"
-        autoComplete="email"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={values.email}
-        onChange={(event) => update('email', event.target.value)}
-        onBlur={blur('email')}
-        error={errorFor('email')}
-        valid={isValid('email')}
-        autoFocus
-      />
+      {invite ? (
+        <TextField
+          label={t('auth.register.invite')}
+          name="inviteCode"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          value={values.inviteCode}
+          onChange={(event) => update('inviteCode', event.target.value)}
+          onBlur={blur('inviteCode')}
+          error={errorFor('inviteCode')}
+          hint={t('auth.register.inviteHint')}
+          autoFocus
+        />
+      ) : (
+        <TextField
+          label={t('auth.register.email')}
+          name="email"
+          type="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={values.email}
+          onChange={(event) => update('email', event.target.value)}
+          onBlur={blur('email')}
+          error={errorFor('email')}
+          valid={isValid('email')}
+          autoFocus
+        />
+      )}
       <TextField
         label={t('auth.register.username')}
         name="username"

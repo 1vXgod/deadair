@@ -1,4 +1,4 @@
-import { MIN_PLAYERS } from '@deadair/shared';
+import { INVITE_CODE_MIN_LENGTH, MIN_PLAYERS, normalizeInviteCode } from '@deadair/shared';
 import { z } from 'zod';
 
 export interface RateLimitRule {
@@ -35,13 +35,19 @@ export interface AppConfig {
   logLevel: string;
   databaseUrl: string;
   /**
-   * Redis for Colyseus presence/driver and the auth rate limiter. Required in
-   * production; when unset elsewhere, a single process uses in-memory equivalents.
+   * Redis for Colyseus presence/driver and the auth rate limiter. Required in production
+   * unless SINGLE_PROCESS says there is only this one server; then, as in development, the
+   * process uses in-memory equivalents.
    */
   redis: { url: string | undefined; keyPrefix: string };
   /** LiveKit voice. Voice reports "unavailable" when this is unset. */
   livekit: LiveKitConfig | undefined;
   mail: MailConfig;
+  /**
+   * Set: only who knows this code can sign up, with a username and a password. No email
+   * address is asked for and no email is sent. Normalized (see `normalizeInviteCode`).
+   */
+  inviteCode: string | null;
   rateLimits: {
     login: RateLimitRule;
     register: RateLimitRule;
@@ -89,6 +95,15 @@ const envSchema = z
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
     REDIS_URL: z.string().optional(),
     REDIS_KEY_PREFIX: z.string().default('kos:'),
+    /** One server process and no more, so production needs no Redis (an online playtest). */
+    SINGLE_PROCESS: booleanString.default(false),
+    INVITE_CODE: z
+      .string()
+      .transform(normalizeInviteCode)
+      .refine((code) => code === '' || code.length >= INVITE_CODE_MIN_LENGTH, {
+        error: `needs at least ${INVITE_CODE_MIN_LENGTH} letters or digits`,
+      })
+      .default(''),
     /** Development/test only: multiplies every rate limit (e.g. for E2E runs). */
     RATE_LIMIT_MULTIPLIER: z.coerce.number().int().min(1).max(1000).default(1),
     /** Development/test only: lets fewer players start a round (e.g. for E2E runs). */
@@ -111,11 +126,11 @@ const envSchema = z
     RESEND_API_KEY: z.string().optional(),
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV === 'production' && !env.REDIS_URL) {
+    if (env.NODE_ENV === 'production' && !env.REDIS_URL && !env.SINGLE_PROCESS) {
       ctx.addIssue({
         code: 'custom',
         path: ['REDIS_URL'],
-        message: 'REDIS_URL is required in production',
+        message: 'REDIS_URL is required in production (or SINGLE_PROCESS=true for one server)',
       });
     }
     if (env.NODE_ENV === 'production' && env.RATE_LIMIT_MULTIPLIER !== 1) {
@@ -211,6 +226,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       },
       resendApiKey: optional(e.RESEND_API_KEY),
     },
+    inviteCode: e.INVITE_CODE || null,
     rateLimits: scaleRateLimits(DEFAULT_RATE_LIMITS, e.RATE_LIMIT_MULTIPLIER),
     minPlayers: e.MIN_PLAYERS,
     roundSeed: e.ROUND_SEED === undefined ? null : Number(e.ROUND_SEED),

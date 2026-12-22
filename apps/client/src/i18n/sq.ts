@@ -13,6 +13,8 @@ export const sq: Messages = {
   'validation.username.invalidChars': 'Vetëm shkronja, numra dhe nënvizime (_).',
   'validation.username.reserved': 'Ky emër përdoruesi është i rezervuar.',
   'validation.username.taken': 'Ky emër përdoruesi është i zënë.',
+  'validation.invite.required': 'Shkruaj kodin e ftesës.',
+  'validation.invite.wrong': 'Ky kod ftese nuk është i saktë.',
   'validation.password.required': 'Shkruaj një fjalëkalim.',
   'validation.password.tooShort': 'Të paktën 8 karaktere.',
   'validation.password.tooLong': 'Më së shumti 128 karaktere.',
@@ -99,6 +101,8 @@ export const sq: Messages = {
 
   'auth.register.title': 'Krijo llogarinë tënde',
   'auth.register.email': 'Email',
+  'auth.register.invite': 'Kodi i ftesës',
+  'auth.register.inviteHint': 'E merr nga personi që të ftoi.',
   'auth.register.username': 'Emri i përdoruesit',
   'auth.register.password': 'Fjalëkalimi',
   'auth.register.submit': 'Krijo llogarinë',
@@ -679,4 +683,9 @@ export const sq: Messages = {
   'screen.sequence': 'Renditja e çelësave',
 
   'notFound.title': 'Asgjë këtu',
+
+  'invited.auth.login.identifier': 'Emri i përdoruesit',
+  'invited.validation.identifier.required': 'Shkruaj emrin e përdoruesit.',
+  'invited.validation.password.tooSimilar': 'Mos përdor emrin e përdoruesit si fjalëkalim.',
+  'invited.error.INVALID_CREDENTIALS': 'Emri i përdoruesit ose fjalëkalimi është gabim.',
 };

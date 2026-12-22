@@ -14,6 +14,8 @@ export const VALIDATION_MESSAGES = [
   'username.invalidChars',
   'username.reserved',
   'username.taken',
+  'invite.required',
+  'invite.wrong',
   'password.required',
   'password.tooShort',
   'password.tooLong',

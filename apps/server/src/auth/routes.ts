@@ -1,11 +1,13 @@
 import {
   forgotPasswordSchema,
+  inviteRegisterSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
   verifyEmailSchema,
   type AuthResponse,
   type OkResponse,
+  type SignupResponse,
 } from '@deadair/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppConfig, RateLimitRule } from '../config.js';
@@ -28,14 +30,19 @@ export function registerAuthRoutes(
 ): void {
   const { config, auth, sessions } = deps;
   const ok: OkResponse = { ok: true };
+  const invite = config.inviteCode !== null;
+
+  app.get('/auth/signup', () => ({ invite }) satisfies SignupResponse);
 
   app.post(
     '/auth/register',
     { config: limit(config.rateLimits.register) },
     async (request, reply) => {
-      const data = parseBody(registerSchema, request.body);
+      const data = parseBody(invite ? inviteRegisterSchema : registerSchema, request.body);
       if (request.auth) await sessions.delete(request.auth.sessionId);
-      const result = await auth.register(data, meta(request));
+      const result = await ('inviteCode' in data
+        ? auth.registerInvited(data, meta(request))
+        : auth.register(data, meta(request)));
       setSessionCookie(reply, config, result.session.token, result.session.expiresAt);
       return reply.status(201).send({ user: result.user } satisfies AuthResponse);
     },
@@ -60,6 +67,9 @@ export function registerAuthRoutes(
     const { user } = requireAuth(request);
     return { user: toAuthUser(user) } satisfies AuthResponse;
   });
+
+  // Everything below needs an email address, which invited players don't have.
+  if (invite) return;
 
   app.post('/auth/verify-email', async (request) => {
     const { token } = parseBody(verifyEmailSchema, request.body);

@@ -53,6 +53,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       from: 'DEAD AIR <test@deadair.local>',
       smtp: { host: 'localhost', port: 1125, secure: false },
     },
+    inviteCode: null,
     // Generous limits so ordinary tests never trip them; rate-limit tests override.
     rateLimits: {
       login: relaxed,

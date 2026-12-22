@@ -12,6 +12,8 @@ const validation: Record<`validation.${ValidationMessage}`, string> = {
   'validation.username.invalidChars': 'Only letters, numbers and underscores.',
   'validation.username.reserved': 'That username is reserved.',
   'validation.username.taken': 'That username is taken.',
+  'validation.invite.required': 'Enter your invite code.',
+  'validation.invite.wrong': 'That invite code isn’t right.',
   'validation.password.required': 'Enter a password.',
   'validation.password.tooShort': 'At least 8 characters.',
   'validation.password.tooLong': 'At most 128 characters.',
@@ -106,6 +108,8 @@ export const en = {
 
   'auth.register.title': 'Create your account',
   'auth.register.email': 'Email',
+  'auth.register.invite': 'Invite code',
+  'auth.register.inviteHint': 'From the person who invited you.',
   'auth.register.username': 'Username',
   'auth.register.password': 'Password',
   'auth.register.submit': 'Create account',
@@ -686,6 +690,13 @@ export const en = {
   'screen.sequence': 'Switch sequence',
 
   'notFound.title': 'Nothing here',
+
+  // On a server for invited players, who have no email address, these replace the texts of the
+  // same name without "invited." (see useT).
+  'invited.auth.login.identifier': 'Username',
+  'invited.validation.identifier.required': 'Enter your username.',
+  'invited.validation.password.tooSimilar': 'Don’t use your username as your password.',
+  'invited.error.INVALID_CREDENTIALS': 'Wrong username or password.',
 } as const;
 
 export type MessageKey = keyof typeof en;

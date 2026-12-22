@@ -24,6 +24,27 @@ describe('ROUND_SEED', () => {
   });
 });
 
+describe('an online playtest', () => {
+  const playtest = { ...base, NODE_ENV: 'production', SINGLE_PROCESS: 'true' };
+
+  it('runs like production, as one process without Redis', () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/REDIS_URL/);
+    expect(() => loadConfig({ ...playtest, SINGLE_PROCESS: 'false' })).toThrow(/REDIS_URL/);
+    const config = loadConfig(playtest);
+    expect(config).toMatchObject({ env: 'production', minPlayers: 3, roundSeed: null });
+    expect(config.redis.url).toBeUndefined();
+    expect(config.cookie.secure).toBe(true);
+    expect(() => loadConfig({ ...playtest, MIN_PLAYERS: '1' })).toThrow(/MIN_PLAYERS/);
+  });
+
+  it('takes an invite code that is long enough, and none by default', () => {
+    expect(loadConfig(playtest).inviteCode).toBeNull();
+    expect(loadConfig({ ...playtest, INVITE_CODE: '' }).inviteCode).toBeNull();
+    expect(loadConfig({ ...playtest, INVITE_CODE: 'k7qm-4xwd' }).inviteCode).toBe('K7QM4XWD');
+    expect(() => loadConfig({ ...playtest, INVITE_CODE: 'k7-qm-4x' })).toThrow(/INVITE_CODE/);
+  });
+});
+
 describe('RATE_LIMIT_MULTIPLIER', () => {
   it('scales every limit in development', () => {
     const config = loadConfig({ ...base, NODE_ENV: 'development', RATE_LIMIT_MULTIPLIER: '50' });

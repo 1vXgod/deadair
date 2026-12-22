@@ -58,6 +58,7 @@ function config(databaseUrl: string, redisUrl: string | undefined): AppConfig {
     },
     minPlayers: 1,
     roundSeed: null,
+    inviteCode: null,
     argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 },
   };
 }

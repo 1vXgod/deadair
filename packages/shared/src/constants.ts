@@ -69,6 +69,9 @@ export const PASSWORD_RESET_TTL_MS = HOUR_MS;
 
 /** Random bytes in session and email tokens. */
 export const TOKEN_BYTES = 32;
+/** Letters and digits of an invite code, without the dashes. */
+export const INVITE_CODE_MIN_LENGTH = 8;
+export const INVITE_CODE_MAX_LENGTH = 64;
 /** 32 random bytes encoded as base64url (no padding) are always 43 characters. */
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
