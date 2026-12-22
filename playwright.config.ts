@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './e2e/chromium-args.js';
-import { API_URL, CLIENT_ENV, CLIENT_URL, SERVER_ENV } from './e2e/stack.js';
+import { API_URL, CLIENT_ENV, CLIENT_URL, SERVER_ENV, STACK } from './e2e/stack.js';
 
 /**
  * End-to-end tests run against the real stack: PostgreSQL, Mailpit and LiveKit must already
@@ -9,6 +9,7 @@ import { API_URL, CLIENT_ENV, CLIENT_URL, SERVER_ENV } from './e2e/stack.js';
  */
 export default defineConfig({
   testDir: './e2e',
+  outputDir: `test-results/${STACK}`,
   timeout: 90_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

@@ -18,9 +18,12 @@ import {
   Vector3,
   type Group,
 } from 'three';
+import { audio } from './audio/engine';
+import { STEP_VOLUME, stepSurface, STRIDE } from './audio/steps';
 import { useGameStore } from './game-store';
 import { lerpAngle } from './net/interpolation';
-import { livePoses } from './net/live-poses';
+import { livePoses, liveVoices } from './net/live-poses';
+import { atStation, setRadio } from './net/radio-store';
 import { roomConnection, useRoomStore, type PlayerView } from './net/room-store';
 import { requestTeleport, type PlayerSnapshot } from './player-state';
 import { helmetColor } from './helmet';
@@ -30,27 +33,27 @@ const SEND_INTERVAL = 1 / NETWORK_TICK_HZ;
 
 /**
  * Sends the local player's pose at 20 Hz (only when it changed), applies teleports
- * from the server, and records the camera as the voice listener.
+ * from the server, and notices when we stand at a charging station.
  */
 export function NetworkSync({ snapshot }: { snapshot: RefObject<PlayerSnapshot> }) {
   const elapsed = useRef(0);
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     const s = snapshot.current;
     const teleport = roomConnection.pendingTeleport;
     if (teleport) {
       roomConnection.pendingTeleport = null;
       requestTeleport(s, teleport);
     }
-    const camera = state.camera;
-    livePoses.listener.position.copy(camera.position);
-    camera.getWorldDirection(livePoses.listener.forward);
-    livePoses.listener.up.copy(camera.up);
-
     elapsed.current += delta;
     if (elapsed.current < SEND_INTERVAL) return;
     elapsed.current %= SEND_INTERVAL;
     // Skip until the controller has produced a real position.
     if (s.center.lengthSq() === 0) return;
+    const { view } = useGameStore.getState();
+    const { sessionId } = roomConnection;
+    setRadio({
+      station: view.phase === 'playing' ? atStation(view, sessionId, s.center) : 'none',
+    });
     roomConnection.sendMove({
       x: s.center.x,
       y: s.center.y,
@@ -80,15 +83,18 @@ function RemotePlayer({ player }: { player: PlayerView }) {
   const tag = useRef<Group>(null);
   const facing = useRef<number | null>(null);
   const last = useRef(new Vector3());
+  const stride = useRef(0);
   const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
   const carrying = useGameStore(
     (s) => s.view.fuse === 'carried' && s.view.fuseHolder === player.sessionId,
   );
+  const onRadio = useGameStore((s) => s.view.radioSpeaker === player.sessionId);
   const torch = player.flashlight && player.connected;
   useEffect(
     () => () => {
       livePoses.remote.delete(player.userId);
       livePoses.torches.delete(player.userId);
+      liveVoices.delete(player.userId);
     },
     [player.userId],
   );
@@ -111,6 +117,15 @@ function RemotePlayer({ player }: { player: PlayerView }) {
     const speed = moved > 2 ? 0 : moved / Math.max(delta, 1e-3);
     pose.current.speed = MathUtils.damp(pose.current.speed, Math.min(speed, 7), 12, delta);
     pose.current.state = MOVEMENT_STATES[sample.state] ?? 'idle';
+    // Their steps sound like ours: one per stride actually covered.
+    const { state } = pose.current;
+    if ((state === 'walk' || state === 'run') && speed > 0.6) {
+      const before = Math.floor(stride.current);
+      stride.current += moved / STRIDE[state];
+      if (Math.floor(stride.current) !== before) {
+        audio.footstep(sample, stepSurface(sample), STEP_VOLUME[state]);
+      }
+    }
 
     let tracked = livePoses.remote.get(player.userId);
     if (!tracked) {
@@ -147,6 +162,7 @@ function RemotePlayer({ player }: { player: PlayerView }) {
             pose={pose}
             carrying={carrying}
             torch={torch}
+            radio={onRadio}
           />
         </group>
         {torch && (
@@ -175,15 +191,15 @@ function RemotePlayer({ player }: { player: PlayerView }) {
           >
             {player.displayName}
           </Text>
-          {player.speaking && <SpeakingBars />}
+          {(player.speaking || onRadio) && <SpeakingBars radio={onRadio} />}
         </Billboard>
       </group>
     </group>
   );
 }
 
-/** Three moving bars under the name of whoever is talking. */
-function SpeakingBars() {
+/** Three moving bars under the name of whoever is talking; amber on the radio. */
+function SpeakingBars({ radio }: { radio: boolean }) {
   const bars = useRef<Group>(null);
   useFrame(({ clock }) => {
     for (const [i, bar] of (bars.current?.children ?? []).entries()) {
@@ -195,7 +211,7 @@ function SpeakingBars() {
       {[-1, 0, 1].map((i) => (
         <mesh key={i} position={[i * 0.045, 0, 0]}>
           <planeGeometry args={[0.026, 0.1]} />
-          <meshBasicMaterial color="#6dffa4" toneMapped={false} />
+          <meshBasicMaterial color={radio ? '#ffb020' : '#6dffa4'} toneMapped={false} />
         </mesh>
       ))}
     </group>

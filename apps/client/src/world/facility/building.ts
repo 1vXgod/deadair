@@ -3,6 +3,7 @@ import {
   EXIT_DOOR,
   FUSE_SPOTS,
   LOWER_FLOOR,
+  OPENINGS,
   RAMP,
   ROOM_IDS,
   ROOMS,
@@ -44,6 +45,18 @@ interface Opening {
   /** Top of the opening, world y. */
   top: number;
 }
+
+const gap = (o: {
+  axis: 'x' | 'z';
+  x: number;
+  z: number;
+  width: number;
+  height: number;
+}): Opening => ({
+  at: o.axis === 'x' ? o.z : o.x,
+  width: o.width,
+  top: o.height,
+});
 
 /** One wall on a room boundary, with openings cut out, plus its colliders. */
 function wall(
@@ -308,9 +321,9 @@ function hall(kit: Kit) {
   wall(kit, 'x', r.minZ, r.minX, r.maxX, 0, r.ceiling, [
     { at: 0, width: EXIT_DOOR.width, top: EXIT_DOOR.height },
   ]);
-  wall(kit, 'x', r.maxZ, r.minX, r.maxX, 0, r.ceiling, [{ at: 0, width: 4.4, top: 3.2 }]);
-  wall(kit, 'z', r.minX, r.minZ, r.maxZ, 0, r.ceiling, [{ at: 0, width: 4, top: 3.4 }]);
-  wall(kit, 'z', r.maxX, r.minZ, r.maxZ, 0, r.ceiling, [{ at: 0, width: 4, top: 3.4 }]);
+  wall(kit, 'x', r.maxZ, r.minX, r.maxX, 0, r.ceiling, [gap(OPENINGS.south)]);
+  wall(kit, 'z', r.minX, r.minZ, r.maxZ, 0, r.ceiling, [gap(OPENINGS.west)]);
+  wall(kit, 'z', r.maxX, r.minZ, r.maxZ, 0, r.ceiling, [gap(OPENINGS.east)]);
 
   const stripe = RED_PAINT;
   onWall(kit, 'hall', 'north', (l) =>

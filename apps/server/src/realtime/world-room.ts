@@ -21,7 +21,9 @@ import {
   LOBBY_POINTS,
   SPAWN_POINTS,
   spawnCenter,
-  speakingMessageSchema,
+  RADIO,
+  radioMessageSchema,
+  voiceMessageSchema,
   targetMessageSchema,
   type ChatEntry,
   type RoomErrorCode,
@@ -32,7 +34,8 @@ import type { z } from 'zod';
 import { syncGameState } from '../game/game-state.js';
 import { facilityMoveError, FacilityRound, type RoundPlayer } from '../game/round.js';
 import type { RoomService } from '../rooms/service.js';
-import type { VoiceService } from '../voice/livekit.js';
+import { VoiceGate } from '../voice/gate.js';
+import type { VoiceAccess, VoiceService } from '../voice/livekit.js';
 import { RingBuffer, SlidingWindowLimiter } from './chat.js';
 import { createTrack, OffenceCounter, validateMove, type MovementTrack } from './movement.js';
 import { createWorldState, PlayerState, type WorldState } from './state.js';
@@ -79,7 +82,7 @@ export interface BlockEvent {
 /** Returned by `hasUser` (used by the voice token endpoint, also across processes). */
 export interface RoomMemberInfo {
   sessionId: string;
-  muted: boolean;
+  voice: VoiceAccess;
   displayName: string;
 }
 
@@ -89,6 +92,11 @@ interface Member {
   offences: OffenceCounter;
   /** User ids this player has blocked. */
   blocks: Set<string>;
+}
+
+function setLoudness(player: PlayerState, level: number) {
+  player.loudness = player.muted ? 0 : level;
+  player.speaking = player.loudness > 0;
 }
 
 const STATE_INDEX = new Map(MOVEMENT_STATES.map((s, i) => [s, i]));
@@ -109,6 +117,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     private readonly history = new RingBuffer<ChatEntry>();
     private chatId = 0;
     private disposeTimer: { clear(): void } | undefined;
+    private voiceGate: VoiceGate | undefined;
     /** The game itself. The room only carries requests in and state/events out. */
     readonly round = new FacilityRound({
       players: () => this.roundPlayers(),
@@ -133,6 +142,11 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       this.maxMessagesPerSecond = 40;
       this.maxClients = options.capacity;
       this.patchRate = 1000 / NETWORK_TICK_HZ;
+      if (deps.voice) {
+        this.voiceGate = new VoiceGate(deps.voice, this.roomId, (error) =>
+          log.error({ err: error, roomId: this.roomId }, 'room voice access failed'),
+        );
+      }
 
       this.handle(ROOM_MESSAGES.move, moveMessageSchema, (client, move) =>
         this.onMove(client, move),
@@ -144,9 +158,9 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         const player = this.state.players.get(client.sessionId);
         if (player) player.ready = ready;
       });
-      this.handle(ROOM_MESSAGES.speaking, speakingMessageSchema, (client, { speaking }) => {
+      this.handle(ROOM_MESSAGES.voice, voiceMessageSchema, (client, { level }) => {
         const player = this.state.players.get(client.sessionId);
-        if (player) player.speaking = speaking && !player.muted;
+        if (player && this.mayTalk(client.sessionId)) setLoudness(player, level);
       });
       this.handle(ROOM_MESSAGES.kick, targetMessageSchema, (client, { sessionId }) =>
         this.hostAction(client, sessionId, () => this.kick(client, sessionId)),
@@ -184,20 +198,29 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         if (this.round.view.phase === 'playing') this.round.drop(client.sessionId);
         this.syncGame();
       });
+      this.handle(GAME_MESSAGES.radio, radioMessageSchema, (client, { on }) => {
+        const player = this.state.players.get(client.sessionId);
+        const member = this.members.get(client.sessionId);
+        if (!player || !member) return;
+        if (!on || player.muted) this.round.radio.release(client.sessionId);
+        else {
+          this.round.radio.press({
+            id: client.sessionId,
+            userId: player.userId,
+            position: member.track.position,
+            connected: player.connected,
+          });
+        }
+        this.syncGame();
+      });
       this.handle(GAME_MESSAGES.flashlight, flashlightMessageSchema, (client, { on }) => {
         const player = this.state.players.get(client.sessionId);
         if (player) player.flashlight = on;
       });
       this.syncGame();
       this.clock.setInterval(() => {
-        if (this.round.view.phase !== 'playing') return;
-        this.round.tick(Date.now());
-        this.syncGame();
-        // After the tick that ends the round too: the last one in is also out.
-        for (const [sessionId, member] of this.members) {
-          const player = this.state.players.get(sessionId);
-          if (player) player.escaped = this.round.isOut(member.track.position);
-        }
+        if (this.round.view.phase === 'playing') this.tickRound();
+        this.syncVoice();
       }, ROUND_TICK_MS);
 
       await this.presence.subscribe(deps.blocksChannel, this.onBlockEvent);
@@ -237,6 +260,9 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       player.ready = inherited?.ready ?? false;
       player.muted = false;
       player.speaking = false;
+      player.loudness = 0;
+      player.battery = 100;
+      player.radioOn = true;
       player.connected = true;
       player.flashlight = false;
       player.escaped = false;
@@ -249,6 +275,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         offences: new OffenceCounter(),
         blocks: new Set(blocks),
       });
+      this.syncGame();
 
       this.cancelDispose();
       if (player.isHost) void this.safely(rooms.setHost(this.roomId, auth.userId), 'setHost');
@@ -264,7 +291,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       const player = this.state.players.get(client.sessionId);
       if (!player || this.removed.has(client.sessionId)) return;
       player.connected = false;
-      player.speaking = false;
+      setLoudness(player, 0);
       // The team must never wait a minute for a fuse that dropped off the network.
       this.round.release(client.sessionId);
       this.syncGame();
@@ -315,7 +342,8 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     hasUser(userId: string): RoomMemberInfo | null {
       for (const [sessionId, player] of this.state.players) {
         if (player.userId === userId && player.connected) {
-          return { sessionId, muted: player.muted, displayName: player.displayName };
+          this.voiceGate?.expect(userId, Date.now());
+          return { sessionId, voice: this.voiceAccess(player), displayName: player.displayName };
         }
       }
       return null;
@@ -392,6 +420,8 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     private onChat(client: Client, text: string) {
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
+      // During a round there is only the radio.
+      if (this.round.view.phase === 'playing') return this.sendError(client, 'invalid');
       if (player.muted) return this.sendError(client, 'chat_muted');
       if (!this.chatLimiter.tryConsume(client.sessionId, Date.now())) {
         return this.sendError(client, 'chat_rate_limited');
@@ -462,14 +492,39 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       this.scheduleDispose();
     }
 
-    private async setMuted(sessionId: string, muted: boolean) {
+    private setMuted(sessionId: string, muted: boolean) {
       const target = this.state.players.get(sessionId);
       if (!target) return;
       target.muted = muted;
-      if (muted) target.speaking = false;
-      if (deps.voice) {
-        await this.safely(deps.voice.setMuted(this.roomId, target.userId, muted), 'voice mute');
+      if (muted) {
+        setLoudness(target, 0);
+        this.round.radio.release(sessionId);
+        this.syncGame();
       }
+      this.syncVoice();
+    }
+
+    // -----------------------------------------------------------------------
+    // Voice: free outside rounds, only the radio during one
+    // -----------------------------------------------------------------------
+
+    /** What LiveKit lets them do. An empty radio is deaf and mute whatever the client says. */
+    private voiceAccess(player: PlayerState): VoiceAccess {
+      const radio = this.round.view.phase !== 'playing' || player.radioOn;
+      return { talk: radio && !player.muted, hear: radio };
+    }
+
+    private syncVoice() {
+      const now = Date.now();
+      for (const player of this.state.players.values()) {
+        this.voiceGate?.set(player.userId, this.voiceAccess(player), now);
+      }
+    }
+
+    /** During a round only whoever has the radio channel is talking, for the game. */
+    private mayTalk(sessionId: string): boolean {
+      const { phase, radioSpeaker } = this.round.view;
+      return phase !== 'playing' || radioSpeaker === sessionId;
     }
 
     private makeHost(sessionId: string) {
@@ -511,6 +566,8 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
     private forget(sessionId: string) {
       this.round.release(sessionId);
+      const userId = this.state.players.get(sessionId)?.userId;
+      if (userId) this.voiceGate?.forget(userId);
       this.state.players.delete(sessionId);
       this.members.delete(sessionId);
       this.chatLimiter.delete(sessionId);
@@ -525,8 +582,10 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
     private *roundPlayers(): Iterable<RoundPlayer> {
       for (const [id, member] of this.members) {
-        const connected = this.state.players.get(id)?.connected ?? false;
-        yield { id, position: member.track.position, connected };
+        const player = this.state.players.get(id);
+        if (!player) continue;
+        const { userId, connected } = player;
+        yield { id, userId, position: member.track.position, connected };
       }
     }
 
@@ -572,12 +631,28 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       void this.safely(rooms.touch(this.roomId), 'touch');
     }
 
+    private tickRound() {
+      this.round.tick(Date.now());
+      this.syncGame();
+      // After the tick that ends the round too: the last one in is also out.
+      for (const [sessionId, member] of this.members) {
+        const player = this.state.players.get(sessionId);
+        if (player) player.escaped = this.round.isOut(member.track.position);
+      }
+    }
+
     private clearReady() {
       for (const player of this.state.players.values()) player.ready = false;
     }
 
     private syncGame() {
       syncGameState(this.state.game, this.round.view);
+      const { radio } = this.round;
+      for (const [sessionId, player] of this.state.players) {
+        player.battery = Math.ceil((100 * radio.battery(player)) / RADIO.batterySeconds);
+        player.radioOn = radio.works(player);
+        if (!this.mayTalk(sessionId)) setLoudness(player, 0);
+      }
     }
 
     private scheduleDispose() {

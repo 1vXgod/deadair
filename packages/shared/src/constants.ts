@@ -104,9 +104,6 @@ export const CHAT_MESSAGE_MAX_LENGTH = 300;
 export const CHAT_RATE_LIMIT = { max: 5, windowMs: 5_000 } as const;
 export const CHAT_HISTORY_SIZE = 50;
 
-/** Voice: full volume within 3 m, silent beyond 25 m. LiveKit tokens live 10 minutes. */
-export const VOICE_FULL_VOLUME_DISTANCE = 3;
-export const VOICE_SILENT_DISTANCE = 25;
 export const VOICE_TOKEN_TTL_SECONDS = 10 * 60;
 
 // ---------------------------------------------------------------------------

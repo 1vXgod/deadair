@@ -1,6 +1,7 @@
 import {
   DOCUMENT_SPOTS,
   INTERACT_POINTS,
+  STATION_SPOTS,
   type DoorId,
   type InteractableId,
   type RoomId,
@@ -8,7 +9,7 @@ import {
 import { chromium, expect, test, type Browser } from '@playwright/test';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './chromium-args.js';
 import { Driver } from './driver.js';
-import { registerVerified, startRound, waitForRoom } from './helpers.js';
+import { registerVerified, startRound, voices, waitForRoom } from './helpers.js';
 
 let second: Browser;
 test.beforeAll(async () => {
@@ -34,36 +35,49 @@ async function openDoor(d: Driver, door: DoorId) {
   }).toPass({ timeout: 45_000 });
 }
 
+/**
+ * Opens a door and goes through. When the computer stalls, the server may put the player back and
+ * the door shuts by itself meanwhile. A person would press E again, and so does this.
+ */
+async function passDoor(d: Driver, door: DoorId, [x, z]: [number, number]) {
+  for (let attempt = 1; ; attempt++) {
+    await openDoor(d, door);
+    await d.run([x, z]);
+    await d.page.waitForTimeout(300);
+    const [atX, , atZ] = await d.position();
+    if (Math.hypot(atX - x, atZ - z) < 1.5) return;
+    expect(attempt, `put back from the ${door} door again and again`).toBeLessThan(3);
+    console.warn(`Put back from the ${door} door to ${atX.toFixed(1)}, ${atZ.toFixed(1)}`);
+  }
+}
+
 /** From the middle of the hall (west side for control, east for the generator). */
 async function enter(d: Driver, room: RoomId) {
   if (room === 'generator') {
     await d.run([4.8, 6.4], [8.6, 1], [17.3, 0]);
-    await openDoor(d, 'generator');
-    await d.run([21.5, 0]);
+    await passDoor(d, 'generator', [21.5, 0]);
   } else if (room === 'control') {
     await d.run([-7, 3], [-10, 0], [-17.3, 0]);
-    await openDoor(d, 'control');
-    await d.run([-21.5, 0]);
+    await passDoor(d, 'control', [-21.5, 0]);
   } else if (room === 'pump') {
     await d.run([0, 8.4], [0, 12], [0, 20.4]);
-    await openDoor(d, 'pump');
-    await d.run([0, 24]);
+    await passDoor(d, 'pump', [0, 24]);
   }
 }
 
 async function leave(d: Driver, room: RoomId) {
   if (room === 'generator') {
     await d.run([21, 0]);
-    await openDoor(d, 'generator');
-    await d.run([17, 0], [8.6, 1], [4.8, 6.4]);
+    await passDoor(d, 'generator', [17, 0]);
+    await d.run([8.6, 1], [4.8, 6.4]);
   } else if (room === 'control') {
     await d.run([-21, 0]);
-    await openDoor(d, 'control');
-    await d.run([-17, 0], [-10, 0], [-7, 3]);
+    await passDoor(d, 'control', [-17, 0]);
+    await d.run([-10, 0], [-7, 3]);
   } else if (room === 'pump') {
     await d.run([0, 24], [0, 23.6]);
-    await openDoor(d, 'pump');
-    await d.run([0, 20.4], [0, 12], [0, 8.4]);
+    await passDoor(d, 'pump', [0, 20.4]);
+    await d.run([0, 12], [0, 8.4]);
   }
 }
 
@@ -119,6 +133,12 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   };
   if (SHOTS) await a.page.waitForTimeout(1200);
   await shot('0-lobby');
+  for (const { page } of [first, other]) await page.getByTestId('join-voice').click();
+  for (const { page } of [first, other]) {
+    await expect(page.getByTestId('voice')).toHaveAttribute('data-remote-tracks', '1', {
+      timeout: 25_000,
+    });
+  }
   await startRound(a.page, b.page);
   await expect(b.page.getByTestId('time-left')).toHaveText(/^(10:00|09:)/);
 
@@ -167,8 +187,17 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   await shot('2-sequence');
   expect(sequence).toHaveLength(4);
 
-  // A never sees the sequence; "over voice" it reaches the switches.
+  // A never sees the sequence: B tells it over the radio, which costs battery.
   expect(await a.document()).toBeNull();
+  const radio = b.page.getByTestId('radio');
+  await b.page.keyboard.down('KeyR');
+  await expect(radio).toHaveAttribute('data-state', 'talking');
+  await expect.poll(() => voices(a.page), { timeout: 10_000 }).toBeGreaterThan(0.004);
+  await b.page.waitForTimeout(3_000);
+  await b.page.keyboard.up('KeyR');
+  const battery = async () => Number(await radio.getAttribute('data-battery'));
+  const low = await battery();
+  expect(low).toBeLessThan(92);
   await a.run([32.4, 1.35]);
   for (const color of sequence as ('red' | 'yellow' | 'blue')[]) {
     await a.use(`generator.${color}`, at(`generator.${color}`));
@@ -176,14 +205,27 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   await expect(b.page.locator('[data-objective="power"]')).toHaveAttribute('data-done', 'true');
   await shot('3-power');
 
+  // With the power back, B charges at whichever station is on the way.
+  const stations = (await b.view()).stations.map(({ spot }) => ({ spot, ...STATION_SPOTS[spot]! }));
+  expect(stations).toHaveLength(3);
+  const station =
+    stations.find((s) => s.room === 'hall') ?? stations.find((s) => s.room === 'generator')!;
+  if (sheet.room === 'west') await b.run([-10, 0], [-7, 3]);
+  else await leave(b, sheet.room);
+  if (station.room === 'generator') await enter(b, 'generator');
+  await b.walkToStation(station.spot);
+  await expect(radio).toHaveAttribute('data-station', 'charging');
+  await expect.poll(async () => (await a.view()).stations.some((s) => s.user !== '')).toBe(true);
+  await shot('3b-charging');
+  await expect.poll(battery, { timeout: 25_000 }).toBe(100);
+  await expect(radio).toHaveAttribute('data-station', 'none');
+  if (station.room === 'generator') await leave(b, 'generator');
+  else await b.walk(-5, 5);
+
   // Pumps: valve and panel together.
   await Promise.all([
     leave(a, 'generator').then(() => enter(a, 'pump')),
-    (async () => {
-      if (sheet.room === 'west') await b.run([-10, 0], [-7, 3]);
-      else if (sheet.room !== 'pump') await leave(b, sheet.room);
-      if (sheet.room !== 'pump') await enter(b, 'pump');
-    })(),
+    b.walk(0, 8.4).then(() => enter(b, 'pump')),
   ]);
   await Promise.all([a.run([-5.6, 31.6]), b.run([3.4, 30], [5.1, 33])]);
   await shot('4-pump');

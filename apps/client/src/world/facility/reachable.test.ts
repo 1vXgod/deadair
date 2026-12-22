@@ -8,80 +8,24 @@ import {
   INTERACT_RANGE,
   LOBBY_POINTS,
   PLAYER_CENTER_Y,
-  PLAYER_RADIUS,
-  roomAt,
+  RADIO,
   SPAWN_POINTS,
+  STATION_SPOTS,
   type Point3,
 } from '@deadair/shared';
-import { Euler, Quaternion, Vector3 } from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { facilityBuilding } from './building';
+import { describe, expect, it } from 'vitest';
+import { obstacles, reachable, wayTo } from '../../test/walkable';
 
-/** Metres between the positions tried. */
-const STEP = 0.15;
-/** Heights of the spheres that stand in for the player's capsule; lower things are steps. */
-const SPHERES = [0.71, 1.1, 1.45];
-
-const key = (i: number, k: number) => `${i},${k}`;
-let blocked: (x: number, z: number) => boolean;
-let reached: Map<string, Point3>;
-
-beforeAll(() => {
-  const boxes = facilityBuilding().colliders.map((c) => ({
-    centre: new Vector3(...c.position),
-    half: new Vector3(...c.half),
-    inverse: new Quaternion().setFromEuler(new Euler(...(c.rotation ?? [0, 0, 0]))).invert(),
-    radius: Math.hypot(...c.half) + PLAYER_RADIUS,
-  }));
-  const p = new Vector3();
-  blocked = (x, z) => {
-    if (!roomAt(x, z)) return true;
-    const floor = floorHeight(x, z);
-    return boxes.some((box) =>
-      SPHERES.some((height) => {
-        p.set(x, floor + height, z).sub(box.centre);
-        if (p.lengthSq() > box.radius ** 2) return false;
-        p.applyQuaternion(box.inverse);
-        const dx = Math.max(0, Math.abs(p.x) - box.half.x);
-        const dy = Math.max(0, Math.abs(p.y) - box.half.y);
-        const dz = Math.max(0, Math.abs(p.z) - box.half.z);
-        return dx * dx + dy * dy + dz * dz < PLAYER_RADIUS ** 2;
-      }),
-    );
-  };
-
-  // Everywhere a player can walk from the first spawn, with every door open.
-  const start: [number, number] = [
-    Math.round(SPAWN_POINTS[0]!.x / STEP),
-    Math.round(SPAWN_POINTS[0]!.z / STEP),
-  ];
-  reached = new Map();
-  const seen = new Set([key(...start)]);
-  const queue = [start];
-  for (let next = queue.pop(); next; next = queue.pop()) {
-    const [i, k] = next;
-    const x = i * STEP;
-    const z = k * STEP;
-    if (blocked(x, z)) continue;
-    reached.set(key(i, k), { x, y: floorHeight(x, z) + PLAYER_CENTER_Y + EYE_OFFSET, z });
-    for (const [di, dk] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      const id = key(i + di, k + dk);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      queue.push([i + di, k + dk]);
-    }
-  }
-});
+const blocked = obstacles();
+/** The eyes of someone standing anywhere they can walk to from the first spawn. */
+const eyes: Point3[] = [
+  ...reachable([SPAWN_POINTS[0]!.x, SPAWN_POINTS[0]!.z], blocked).values(),
+].map(({ at: [x, z] }) => ({ x, y: floorHeight(x, z) + PLAYER_CENTER_Y + EYE_OFFSET, z }));
 
 /** Shortest distance from the eyes of someone standing anywhere reachable. */
 function closest(to: Point3): number {
   let best = Infinity;
-  for (const eye of reached.values()) {
+  for (const eye of eyes) {
     best = Math.min(best, Math.hypot(eye.x - to.x, eye.y - to.y, eye.z - to.z));
   }
   return best;
@@ -96,6 +40,19 @@ describe('the built facility', () => {
     expect(closest(point)).toBeLessThan(INTERACT_RANGE * 0.8);
   });
 
+  it.each(STATION_SPOTS.map((s, i) => [`${i} (${s.room})`, s] as const))(
+    'has room to stand at charging station %s',
+    (_name, station) => {
+      // The server measures from the middle of the body, not from the eyes.
+      const spots = eyes.filter(
+        (eye) =>
+          Math.hypot(eye.x - station.x, eye.y - EYE_OFFSET - station.y, eye.z - station.z) <
+          RADIO.stationRange * 0.8,
+      );
+      expect(spots.length).toBeGreaterThan(5);
+    },
+  );
+
   it('starts nobody inside furniture', () => {
     for (const p of [...SPAWN_POINTS, ...LOBBY_POINTS]) {
       expect(blocked(p.x, p.z), `${p.x}, ${p.z}`).toBe(false);
@@ -103,7 +60,13 @@ describe('the built facility', () => {
   });
 
   it('has a way into the lift', () => {
-    const inside = [...reached.values()].filter((p) => p.z < EXIT_ZONE.maxZ - 1);
+    const inside = eyes.filter((p) => p.z < EXIT_ZONE.maxZ - 1);
     expect(inside.length).toBeGreaterThan(20);
+  });
+
+  it('finds a way round the reactor', () => {
+    const way = wayTo([-7, 3], [7, -3]);
+    expect(way.length).toBeGreaterThan(1);
+    expect(Math.hypot(way.at(-1)![0] - 7, way.at(-1)![1] + 3)).toBeLessThan(0.4);
   });
 });

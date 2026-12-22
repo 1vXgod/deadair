@@ -1,59 +1,65 @@
-import type { Point3 } from '@deadair/shared';
+import { roomAt, ROOMS, SOUND, type Point3, type Reach } from '@deadair/shared';
+import { glide, graph, SpatialEmitter } from './graph';
 
 /**
- * Every sound in the game is synthesised here with Web Audio: no samples, so there is
- * nothing to license or download. One context, four buses (master ← sfx / ambience /
- * music / announcements), looping sources that the scene steers every frame, and
- * one-shot effects placed in 3D.
+ * Every sound effect of the game is synthesised here with Web Audio: no samples, so there is
+ * nothing to license or download. Looping machines that the scene steers every frame, and
+ * one-shot effects. Everything with a place plays through a SpatialEmitter, so walls, doors
+ * and rooms treat a footstep the same way as a generator.
  */
 
 export type StepSurface = 'concrete' | 'metal' | 'water';
 
-export interface AudioVolumes {
-  master: number;
-  music: number;
-  sfx: number;
-}
-
-type LoopName = 'air' | 'hum' | 'generator' | 'pump' | 'water' | 'steam';
+type MachineName = 'air' | 'hum' | 'generator' | 'pump' | 'water' | 'steam';
+/** One for every charging station a level can have. */
+export const CHARGERS = ['charger0', 'charger1', 'charger2'] as const;
+type LoopName = MachineName | (typeof CHARGERS)[number];
 
 interface Loop {
   gain: GainNode;
-  panner: PannerNode | null;
+  /** Missing for sounds that are everywhere. */
+  emitter: SpatialEmitter | null;
   /** Oscillators whose pitch follows the machine's speed. */
   tones: { oscillator: OscillatorNode; base: number }[];
 }
+
+/** Where a sound comes from, and how far it carries if not the usual way. */
+type Spot = Point3 & { reach?: Reach };
 
 const SPEECH_RATE = 0.94;
 
 class AudioEngine {
   private context: AudioContext | null = null;
-  private master!: GainNode;
-  private sfx!: GainNode;
-  private music!: GainNode;
-  private echo!: ConvolverNode;
-  private noise!: AudioBuffer;
+  /** Sounds without a place: right in front of the player. */
+  private plain!: GainNode;
   private readonly loops = new Map<LoopName, Loop>();
-  private volumes: AudioVolumes = { master: 80, music: 60, sfx: 85 };
+  private readonly shots = new Map<string, { emitter: SpatialEmitter; until: number }>();
   private tension: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private nextAmbientAt = 0;
   private nextAlarmAt = 0;
-  private listener: Point3 = { x: 0, y: 0, z: 0 };
+  /** For the announcements: the browser's speech does not go through the graph. */
+  private speechVolume = 1;
 
   /** Must run inside a click or key handler the first time (browser autoplay rules). */
   unlock() {
-    if (typeof AudioContext === 'undefined') return;
-    if (!this.context) this.build();
-    void this.context?.resume().catch(() => undefined);
+    const context = graph.unlock();
+    if (!context || this.context) return;
+    this.context = context;
+    const { dry, wet } = graph.sfx;
+    this.plain = context.createGain();
+    this.plain.connect(dry);
+    this.plain.connect(new GainNode(context, { gain: 0.5 })).connect(wet);
+    this.buildLoops(context);
+    this.buildMusic(context);
   }
 
   get running(): boolean {
-    return this.context?.state === 'running';
+    return this.context !== null && graph.running;
   }
 
-  setVolumes(volumes: AudioVolumes) {
-    this.volumes = volumes;
-    this.applyVolumes();
+  /** Master × effects volume, 0…1. */
+  setSpeechVolume(volume: number) {
+    this.speechVolume = volume;
   }
 
   /** Fades everything out; the context stays, so coming back is instant. */
@@ -64,72 +70,11 @@ class AudioEngine {
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   }
 
-  private applyVolumes() {
-    if (!this.context) return;
-    const now = this.context.currentTime;
-    this.master.gain.setTargetAtTime(this.volumes.master / 100, now, 0.05);
-    this.sfx.gain.setTargetAtTime(this.volumes.sfx / 100, now, 0.05);
-    this.music.gain.setTargetAtTime((this.volumes.music / 100) * 0.55, now, 0.05);
-  }
-
-  private build() {
-    const context = new AudioContext();
-    this.context = context;
-    this.master = context.createGain();
-    const limiter = new DynamicsCompressorNode(context, {
-      threshold: -10,
-      ratio: 8,
-      attack: 0.003,
-      release: 0.18,
-    });
-    this.master.connect(limiter).connect(context.destination);
-    this.sfx = context.createGain();
-    this.sfx.connect(this.master);
-    this.music = context.createGain();
-    this.music.connect(this.master);
-
-    // Three seconds of noise, reused by everything that hisses, rushes or clunks.
-    this.noise = context.createBuffer(1, context.sampleRate * 3, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-
-    // Concrete halls ring: a short synthetic reverb that every effect feeds a little.
-    const impulse = context.createBuffer(2, context.sampleRate * 1.7, context.sampleRate);
-    for (let channel = 0; channel < 2; channel++) {
-      const samples = impulse.getChannelData(channel);
-      for (let i = 0; i < samples.length; i++) {
-        samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3.2;
-      }
-    }
-    this.echo = context.createConvolver();
-    this.echo.buffer = impulse;
-    const wet = context.createGain();
-    wet.gain.value = 0.22;
-    this.echo.connect(wet).connect(this.sfx);
-
-    this.buildLoops(context);
-    this.buildMusic(context);
-    this.applyVolumes();
-  }
-
   private noiseSource(context: AudioContext, loop: boolean): AudioBufferSourceNode {
     const source = context.createBufferSource();
-    source.buffer = this.noise;
+    source.buffer = graph.noise;
     source.loop = loop;
     return source;
-  }
-
-  private panner(context: AudioContext, at: Point3, reach = 26, full = 2): PannerNode {
-    return new PannerNode(context, {
-      panningModel: 'HRTF',
-      distanceModel: 'inverse',
-      refDistance: full,
-      maxDistance: reach,
-      rolloffFactor: 1.35,
-      positionX: at.x,
-      positionY: at.y,
-      positionZ: at.z,
-    });
   }
 
   private buildLoops(context: AudioContext) {
@@ -141,6 +86,7 @@ class AudioEngine {
         tones?: { type: OscillatorType; frequency: number; gain: number }[];
       },
       tremolo?: { rate: number; depth: number },
+      reach: Reach = SOUND.machines,
     ) => {
       const gain = context.createGain();
       gain.gain.value = 0;
@@ -152,9 +98,8 @@ class AudioEngine {
         lfo.start();
       }
       body.connect(gain);
-      const panner = at ? this.panner(context, at) : null;
-      if (panner) gain.connect(panner).connect(this.sfx);
-      else gain.connect(this.sfx);
+      const emitter = at && new SpatialEmitter(graph, { at, reach, wet: 0.6 });
+      gain.connect(emitter ? emitter.input : graph.sfx.dry);
       for (const layer of layers.noise ?? []) {
         const source = this.noiseSource(context, true);
         const filter = new BiquadFilterNode(context, {
@@ -177,7 +122,7 @@ class AudioEngine {
         oscillator.start();
         return { oscillator, base: tone.frequency };
       });
-      this.loops.set(name, { gain, panner, tones });
+      this.loops.set(name, { gain, emitter, tones });
     };
 
     loop('air', null, {
@@ -245,14 +190,30 @@ class AudioEngine {
         noise: [{ type: 'highpass', frequency: 3200, gain: 0.5 }],
       },
     );
+    // A transformer hum with a whine on top that climbs while a battery fills up.
+    for (const name of CHARGERS) {
+      loop(
+        name,
+        { x: 0, y: 0, z: 0 },
+        {
+          noise: [{ type: 'bandpass', frequency: 3_100, q: 1.4, gain: 0.05 }],
+          tones: [
+            { type: 'sawtooth', frequency: 100, gain: 0.16 },
+            { type: 'square', frequency: 203, gain: 0.05 },
+            { type: 'triangle', frequency: 610, gain: 0.11 },
+          ],
+        },
+        { rate: 8.5, depth: 0.35 },
+        SOUND.charger,
+      );
+    }
   }
 
   private buildMusic(context: AudioContext) {
     // A slow, dissonant bed; the filter opens as time runs out.
     const gain = new GainNode(context, { gain: 0 });
     const filter = new BiquadFilterNode(context, { type: 'lowpass', frequency: 240, Q: 3 });
-    filter.connect(gain).connect(this.music);
-    gain.connect(this.echo);
+    filter.connect(gain).connect(graph.music);
     for (const [i, frequency] of [41.2, 41.5, 61.9, 82.1, 87.3].entries()) {
       const oscillator = new OscillatorNode(context, {
         type: i < 3 ? 'sawtooth' : 'triangle',
@@ -272,46 +233,44 @@ class AudioEngine {
   // Steered every frame by the scene
   // -------------------------------------------------------------------------
 
-  setListener(position: Point3, forward: Point3) {
-    this.listener = { x: position.x, y: position.y, z: position.z };
-    const listener = this.context?.listener;
-    if (!listener?.positionX) return;
-    listener.positionX.value = position.x;
-    listener.positionY.value = position.y;
-    listener.positionZ.value = position.z;
-    listener.forwardX.value = forward.x;
-    listener.forwardY.value = forward.y;
-    listener.forwardZ.value = forward.z;
-  }
-
   setLoop(name: LoopName, volume: number, pitch = 1, ease = 0.4) {
     const loop = this.loops.get(name);
     if (!loop || !this.context) return;
-    const now = this.context.currentTime;
-    loop.gain.gain.setTargetAtTime(volume, now, ease);
+    glide(loop.gain.gain, volume, this.context, ease);
     for (const { oscillator, base } of loop.tones) {
-      oscillator.frequency.setTargetAtTime(base * pitch, now, ease);
+      glide(oscillator.frequency, base * pitch, this.context, ease);
     }
+  }
+
+  /** Moves a machine that is not where it was last round. */
+  placeLoop(name: LoopName, at: Point3) {
+    this.loops.get(name)?.emitter?.moveTo(at);
+  }
+
+  /** How this machine reaches the listener right now (shown by the sound test page). */
+  heard(name: LoopName) {
+    return this.loops.get(name)?.emitter?.heard ?? null;
   }
 
   /** 0 = no music, 1 = the last seconds. */
   setTension(level: number) {
     if (!this.tension || !this.context) return;
-    const now = this.context.currentTime;
-    this.tension.gain.gain.setTargetAtTime(level > 0 ? 0.35 + level * 0.65 : 0, now, 1.5);
-    this.tension.filter.frequency.setTargetAtTime(190 + level * level * 900, now, 1.5);
+    glide(this.tension.gain.gain, level > 0 ? 0.35 + level * 0.65 : 0, this.context, 1.5);
+    glide(this.tension.filter.frequency, 190 + level * level * 900, this.context, 1.5);
   }
 
   /** Distant creaks, drips and knocks, and the alarm while it should sound. */
   ambience(time: number, options: { active: boolean; alarm: 'off' | 'slow' | 'fast' }) {
     if (!this.running) return;
+    this.tidy();
+    const { ear } = graph;
     if (options.active && time > this.nextAmbientAt) {
       this.nextAmbientAt = time + 3.5 + Math.random() * 7;
       const angle = Math.random() * Math.PI * 2;
       const at = {
-        x: this.listener.x + Math.cos(angle) * 9,
-        y: this.listener.y + 2,
-        z: this.listener.z + Math.sin(angle) * 9,
+        x: ear.x + Math.cos(angle) * 9,
+        y: ear.y + 2,
+        z: ear.z + Math.sin(angle) * 9,
       };
       const pick = Math.random();
       if (pick < 0.5) this.tone(at, 900 + Math.random() * 700, 0.09, 0.09, 'sine', 0.55);
@@ -320,7 +279,13 @@ class AudioEngine {
     }
     if (options.alarm !== 'off' && time > this.nextAlarmAt) {
       this.nextAlarmAt = time + (options.alarm === 'fast' ? 1.25 : 2.6);
-      this.klaxon({ x: 0, y: 5.5, z: -8 }, options.alarm === 'fast' ? 0.34 : 0.22);
+      // Every room has its own siren under the ceiling.
+      const id = roomAt(ear.x, ear.z, 0.3) ?? 'hall';
+      const r = ROOMS[id];
+      this.klaxon(
+        { x: (r.minX + r.maxX) / 2, y: r.ceiling - 0.4, z: r.minZ + 1.5, reach: SOUND.loud },
+        options.alarm === 'fast' ? 0.34 : 0.22,
+      );
     }
   }
 
@@ -328,26 +293,35 @@ class AudioEngine {
   // One-shots
   // -------------------------------------------------------------------------
 
-  private output(at: Point3 | null, wet = 1): AudioNode | null {
-    const context = this.context;
-    if (!context || context.state !== 'running') return null;
-    const node = context.createGain();
-    if (at) node.connect(this.panner(context, at)).connect(this.sfx);
-    else node.connect(this.sfx);
-    if (wet > 0) {
-      const send = new GainNode(context, {
-        gain: at
-          ? wet / Math.max(1, Math.hypot(at.x - this.listener.x, at.z - this.listener.z) / 4)
-          : wet * 0.5,
-      });
-      node.connect(send).connect(this.echo);
+  /** Where to send a sound that lasts `seconds`. Sounds at one spot share an emitter. */
+  private output(at: Spot | null, seconds: number): AudioNode | null {
+    if (!this.context || !this.running) return null;
+    if (!at) return this.plain;
+    const reach = at.reach ?? SOUND.effects;
+    const key = `${at.x.toFixed(2)} ${at.y.toFixed(2)} ${at.z.toFixed(2)} ${reach.silent}`;
+    let shot = this.shots.get(key);
+    if (!shot) {
+      const emitter = new SpatialEmitter(graph, { at, reach });
+      shot = { emitter, until: 0 };
+      this.shots.set(key, shot);
     }
-    return node;
+    shot.until = Math.max(shot.until, this.context.currentTime + seconds + 0.2);
+    return shot.emitter.input;
+  }
+
+  /** Removes the emitters of sounds that have ended. */
+  private tidy() {
+    const now = this.context!.currentTime;
+    for (const [key, { emitter, until }] of this.shots) {
+      if (until > now) continue;
+      emitter.dispose();
+      this.shots.delete(key);
+    }
   }
 
   /** `slide` is the factor the pitch reaches at the end. */
   private tone(
-    at: Point3 | null,
+    at: Spot | null,
     frequency: number,
     seconds: number,
     volume: number,
@@ -355,7 +329,7 @@ class AudioEngine {
     slide = 1,
     delay = 0,
   ) {
-    const out = this.output(at);
+    const out = this.output(at, delay + seconds);
     if (!out || !this.context) return;
     const start = this.context.currentTime + delay;
     const oscillator = new OscillatorNode(this.context, { type, frequency });
@@ -374,16 +348,16 @@ class AudioEngine {
   }
 
   private burst(
-    at: Point3 | null,
+    at: Spot | null,
     type: BiquadFilterType,
     frequency: number,
     seconds: number,
     volume: number,
     options: { q?: number; slide?: number; delay?: number; attack?: number } = {},
   ) {
-    const out = this.output(at);
-    if (!out || !this.context) return;
     const { q = 0.8, slide = 1, delay = 0, attack = 0.004 } = options;
+    const out = this.output(at, delay + seconds);
+    if (!out || !this.context) return;
     const start = this.context.currentTime + delay;
     const source = this.noiseSource(this.context, true);
     const filter = new BiquadFilterNode(this.context, { type, frequency, Q: q });
@@ -398,25 +372,25 @@ class AudioEngine {
     source.stop(start + seconds + 0.02);
   }
 
-  private thud(at: Point3 | null, frequency = 70, volume = 0.6, delay = 0) {
+  private thud(at: Spot | null, frequency = 70, volume = 0.6, delay = 0) {
     this.tone(at, frequency, 0.28, volume, 'sine', 0.45, delay);
     this.burst(at, 'lowpass', 420, 0.16, volume * 0.6, { delay });
   }
 
-  private creak(at: Point3) {
+  private creak(at: Spot) {
     const base = 150 + Math.random() * 160;
     this.tone(at, base, 1.1, 0.05, 'sawtooth', 0.72);
     this.tone(at, base * 2.76, 0.8, 0.03, 'triangle', 0.8, 0.1);
   }
 
-  private klaxon(at: Point3, volume: number) {
+  private klaxon(at: Spot, volume: number) {
     this.tone(at, 415, 0.62, volume, 'sawtooth', 0.86);
     this.tone(at, 623, 0.62, volume * 0.45, 'square', 0.86);
   }
 
+  /** `at` is the middle of whoever is walking. */
   footstep(at: Point3, surface: StepSurface, volume: number) {
-    // Feet are below the ears: played slightly ahead of nothing, just under the listener.
-    const p = { x: at.x, y: at.y - 0.8, z: at.z };
+    const p = { x: at.x, y: at.y - 0.8, z: at.z, reach: SOUND.footsteps };
     const v = volume * (0.8 + Math.random() * 0.4);
     if (surface === 'water') {
       this.burst(p, 'bandpass', 700 + Math.random() * 500, 0.26, v * 0.5, { slide: 0.5 });
@@ -481,7 +455,8 @@ class AudioEngine {
     this.thud(at, 62, 0.7, 0.4);
   }
 
-  blastDoor(at: Point3) {
+  blastDoor(where: Point3) {
+    const at = { ...where, reach: SOUND.loud };
     this.thud(at, 44, 1);
     this.burst(at, 'lowpass', 380, 2.2, 0.7, { attack: 0.3, slide: 0.6 });
     this.tone(at, 58, 2, 0.3, 'sawtooth', 1.25, 0.1);
@@ -521,8 +496,43 @@ class AudioEngine {
     line.lang = voice.lang;
     line.rate = SPEECH_RATE;
     line.pitch = 0.75;
-    line.volume = Math.min(1, (this.volumes.master / 100) * (this.volumes.sfx / 100));
+    line.volume = this.speechVolume;
     setTimeout(() => this.running && speechSynthesis.speak(line), 750);
+  }
+
+  // The player's own walkie-talkie: at the ear, so without a place.
+
+  /** Talk key accepted (`on`) or let go. */
+  radioKey(on: boolean) {
+    this.burst(null, 'bandpass', on ? 2300 : 1700, 0.035, 0.3, { q: 1.6 });
+    if (on) this.tone(null, 1320, 0.05, 0.05, 'square', 1, 0.03);
+  }
+
+  /** Channel busy or battery empty. */
+  radioRefused() {
+    for (const delay of [0, 0.13]) this.tone(null, 420, 0.09, 0.09, 'square', 1, delay);
+  }
+
+  radioLow() {
+    for (const delay of [0, 0.16]) this.tone(null, 1870, 0.07, 0.06, 'square', 1, delay);
+  }
+
+  /** The battery ran out: the little speaker dies with a falling note. */
+  radioOff() {
+    this.tone(null, 880, 0.5, 0.09, 'square', 0.3);
+    this.burst(null, 'bandpass', 1500, 0.3, 0.2, { slide: 0.4 });
+  }
+
+  /** Enough charge to work again. */
+  radioBack() {
+    this.burst(null, 'bandpass', 1900, 0.12, 0.18);
+    this.tone(null, 660, 0.09, 0.07, 'square', 1, 0.1);
+    this.tone(null, 990, 0.12, 0.07, 'square', 1, 0.2);
+  }
+
+  radioCharged() {
+    this.tone(null, 990, 0.08, 0.07, 'square');
+    this.tone(null, 1480, 0.12, 0.07, 'square', 1, 0.09);
   }
 
   success() {

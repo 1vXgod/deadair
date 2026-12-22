@@ -37,7 +37,8 @@ export async function registerVerified(
   const context = await browser.newContext({
     baseURL: CLIENT_URL,
     viewport: { width: 1280, height: 720 },
-    permissions: ['microphone'],
+    // Firefox is told by its preferences instead (see browsers.ts).
+    ...(browser.browserType().name() === 'chromium' ? { permissions: ['microphone'] } : {}),
   });
   const page = await context.newPage();
   await page.goto('/register');
@@ -95,4 +96,25 @@ export function remotePositions(page: Page) {
       }
     ).__deadairNet.remotePositions(),
   );
+}
+
+/** How loud the players' voices are on this computer: the highest sample while listening. */
+export function voices(page: Page, ms = 1_600): Promise<number> {
+  return page.evaluate(async (ms) => {
+    const { graph, listenTo } = (
+      window as unknown as {
+        __deadairSound: {
+          graph: { voice: AudioNode };
+          listenTo: (node: AudioNode) => {
+            read(ms: number): Promise<{ peak: number }>;
+            stop(): void;
+          };
+        };
+      }
+    ).__deadairSound;
+    const ear = listenTo(graph.voice);
+    const { peak } = await ear.read(ms);
+    ear.stop();
+    return peak;
+  }, ms);
 }

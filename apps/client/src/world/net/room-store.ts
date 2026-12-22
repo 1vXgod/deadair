@@ -9,6 +9,7 @@ import {
   GAME_PHASES,
   GENERATOR_STATUSES,
   LOSS_REASONS,
+  LOUDNESS_STEPS,
   PUMP_STATUSES,
   dequantizePosition,
   dequantizeYaw,
@@ -26,12 +27,15 @@ import {
   type MovementState,
   type RoomErrorCode,
   type RoomSummary,
+  type Station,
 } from '@deadair/shared';
 import { create } from 'zustand';
 import { api, isApiError, realtimeEndpoint, type ClientErrorCode } from '../../lib/api';
 import { gameSignals, resetGameStore, useGameStore, worldFx } from '../game-store';
 import { SnapshotBuffer } from './interpolation';
+import { liveVoices } from './live-poses';
 import { parseNetSim, simulate, type NetSim } from './netsim';
+import { FULL_RADIO, setRadio } from './radio-store';
 
 /** Colyseus close code when automatic reconnection gave up. */
 const FAILED_TO_RECONNECT = 4003;
@@ -97,6 +101,11 @@ interface PlayerSchema extends Omit<PlayerView, 'sessionId'> {
   z: number;
   yaw: number;
   state: number;
+  /** 0…LOUDNESS_STEPS. */
+  loudness: number;
+  /** Percent. */
+  battery: number;
+  radioOn: boolean;
 }
 /** Mirror of the server's GameState: enumerations as indexes, positions in centimetres. */
 interface GameSchema {
@@ -120,6 +129,8 @@ interface GameSchema {
   doorGenerator: number;
   doorControl: number;
   doorPump: number;
+  radioSpeaker: string;
+  stations: Iterable<Station>;
   lossReason: number;
   duration: number;
 }
@@ -253,6 +264,12 @@ class RoomConnection {
     }, 100);
   }
 
+  /** The page crashed: stay in the room, so that reloading restores the seat. */
+  keepSeat(): void {
+    clearTimeout(this.exitTimer);
+    this.exitTimer = undefined;
+  }
+
   async leave(): Promise<void> {
     this.code = null;
     storeSeat(null);
@@ -286,8 +303,9 @@ class RoomConnection {
   setReady(ready: boolean) {
     this.room?.send(ROOM_MESSAGES.ready, { ready });
   }
-  setSpeaking(speaking: boolean) {
-    this.room?.send(ROOM_MESSAGES.speaking, { speaking });
+  /** How loud we are talking, 0…LOUDNESS_STEPS. Never any audio. */
+  sendVoiceLevel(level: number) {
+    this.room?.send(ROOM_MESSAGES.voice, { level });
   }
   kick(sessionId: string) {
     this.room?.send(ROOM_MESSAGES.kick, { sessionId });
@@ -316,6 +334,10 @@ class RoomConnection {
   }
   setFlashlight(on: boolean) {
     this.room?.send(GAME_MESSAGES.flashlight, { on });
+  }
+  /** The radio's talk key: asks for the channel, or gives it back. */
+  setRadioKey(on: boolean) {
+    this.room?.send(GAME_MESSAGES.radio, { on });
   }
   updateRoomSummary(room: RoomSummary) {
     useRoomStore.setState({ room });
@@ -466,6 +488,8 @@ class RoomConnection {
           control: at(DOOR_STATUSES, g.doorControl),
           pump: at(DOOR_STATUSES, g.doorPump),
         },
+        radioSpeaker: g.radioSpeaker,
+        stations: [...g.stations].map(({ spot, user }) => ({ spot, user })),
         lossReason: at(LOSS_REASONS, g.lossReason),
         duration: g.duration,
       },
@@ -491,7 +515,11 @@ class RoomConnection {
         flashlight: p.flashlight,
         escaped: p.escaped,
       });
-      if (sessionId === this.room?.sessionId) return;
+      if (sessionId === this.room?.sessionId) {
+        setRadio({ battery: p.battery, on: p.radioOn });
+        return;
+      }
+      liveVoices.set(p.userId, { loudness: p.loudness / LOUDNESS_STEPS, battery: p.battery });
       let buffer = this.buffers.get(sessionId);
       if (!buffer) {
         buffer = new SnapshotBuffer();
@@ -536,6 +564,8 @@ class RoomConnection {
     resetGameStore();
     this.pendingTeleport = null;
     this.buffers.clear();
+    liveVoices.clear();
+    setRadio(FULL_RADIO);
   }
 }
 

@@ -27,6 +27,9 @@ export interface PlayerState {
   isHost: boolean;
   muted: boolean;
   speaking: boolean;
+  loudness: number;
+  battery: number;
+  radioOn: boolean;
   connected: boolean;
 }
 export interface WorldStateView {

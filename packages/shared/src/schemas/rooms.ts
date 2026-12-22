@@ -10,6 +10,7 @@ import {
   ROOM_PASSWORD_MIN_LENGTH,
   ROOM_VISIBILITIES,
 } from '../constants.js';
+import { LOUDNESS_STEPS } from '../game/balance.js';
 import { MOVEMENT_STATES, YAW_STEPS } from '../world.js';
 import { hasForbiddenChars, stringField } from './common.js';
 
@@ -113,7 +114,11 @@ export const chatMessageSchema = z.strictObject({
 });
 
 export const readyMessageSchema = z.strictObject({ ready: z.boolean() });
-export const speakingMessageSchema = z.strictObject({ speaking: z.boolean() });
+/**
+ * How loud the player is talking, 0 (not at all) … LOUDNESS_STEPS. Only this number leaves
+ * the browser besides the voice stream itself; the server never sees audio.
+ */
+export const voiceMessageSchema = z.strictObject({ level: z.int().min(0).max(LOUDNESS_STEPS) });
 /** Host actions on another player, addressed by Colyseus session id. */
 export const targetMessageSchema = z.strictObject({ sessionId: z.string().min(1).max(64) });
 export const muteMessageSchema = z.strictObject({
@@ -126,7 +131,7 @@ export const ROOM_MESSAGES = {
   move: 'move',
   chat: 'chat',
   ready: 'ready',
-  speaking: 'speaking',
+  voice: 'voice',
   kick: 'kick',
   mute: 'mute',
   transferHost: 'transferHost',

@@ -41,9 +41,13 @@ import {
   type SwitchColor,
   type WorldEffect,
 } from '@deadair/shared';
+import { TeamRadio } from './radio.js';
 
 export interface RoundPlayer {
+  /** Session id: one connection. */
   id: string;
+  /** The account behind it, the same after leaving and coming back. */
+  userId: string;
   /** Capsule centre, as last accepted by the movement validator. */
   position: Point3;
   connected: boolean;
@@ -92,9 +96,13 @@ export class FacilityRound {
     panelEngaged: false,
     exit: 'locked',
     doors: { generator: 'closed', control: 'closed', pump: 'closed' },
+    radioSpeaker: '',
+    stations: [],
     lossReason: 'none',
     duration: 0,
   };
+
+  readonly radio: TeamRadio;
 
   /** Secret: only sent to players who read the document. */
   private sequence: SwitchColor[] = [];
@@ -112,6 +120,7 @@ export class FacilityRound {
 
   constructor(private readonly options: RoundOptions) {
     this.random = options.random ?? Math.random;
+    this.radio = new TeamRadio(this.view, options.events);
   }
 
   /** For tests and server logs only; never put this in synced state. */
@@ -126,7 +135,7 @@ export class FacilityRound {
     return true;
   }
 
-  start(now: number): boolean {
+  start(now: number, level = 1): boolean {
     const v = this.view;
     if (v.phase === 'playing') return false;
     v.phase = 'playing';
@@ -145,6 +154,7 @@ export class FacilityRound {
     v.lossReason = 'none';
     v.duration = 0;
     for (const id of DOOR_IDS) v.doors[id] = 'closed';
+    this.radio.start(level, this.random);
     this.sequence = this.createSequence();
     this.entered = [];
     this.setPumpControls(null, null);
@@ -164,6 +174,7 @@ export class FacilityRound {
     this.view.phase = 'lobby';
     this.view.timeLeft = this.view.roundSeconds;
     this.view.fuseHolder = '';
+    this.view.radioSpeaker = '';
     if (this.view.fuse === 'carried') this.view.fuse = 'world';
     return true;
   }
@@ -233,6 +244,7 @@ export class FacilityRound {
   /** Call before removing a player, or when they disconnect: nothing leaves with them. */
   release(playerId: string): void {
     this.drop(playerId);
+    this.radio.leave(playerId);
     if (this.valve?.by === playerId || this.panel?.by === playerId) {
       this.setPumpControls(
         this.valve?.by === playerId ? null : this.valve,
@@ -257,6 +269,7 @@ export class FacilityRound {
     this.tickDoors(now);
     this.tickWater(elapsed);
     this.tickIncidents(now);
+    this.radio.tick(elapsed, this.options.players());
 
     const left = v.roundSeconds - (now - this.startedAt) / 1000;
     v.timeLeft = Math.max(0, Math.ceil(left));
@@ -288,12 +301,8 @@ export class FacilityRound {
   // -------------------------------------------------------------------------
 
   private canReach(position: Point3, target: InteractableId): boolean {
-    const point =
-      target === 'fuse'
-        ? this.view.fusePosition
-        : target === 'document'
-          ? DOCUMENT_SPOTS[this.view.documentSpot]!
-          : INTERACT_POINTS[target];
+    const point = this.locate(target);
+    if (!point) return false;
     const distance = Math.hypot(
       position.x - point.x,
       position.y + EYE_OFFSET - point.y,
@@ -302,6 +311,18 @@ export class FacilityRound {
     if (distance > INTERACT_RANGE + INTERACT_SLACK) return false;
     // Nothing can be used through a shut door (except the door itself).
     return target.startsWith('door.') || !this.blocksMove(position, point);
+  }
+
+  /** Where something is right now; null when it is gone. */
+  private locate(target: InteractableId): Point3 | null {
+    switch (target) {
+      case 'fuse':
+        return this.view.fusePosition;
+      case 'document':
+        return DOCUMENT_SPOTS[this.view.documentSpot] ?? null;
+      default:
+        return INTERACT_POINTS[target];
+    }
   }
 
   private useDoor(playerId: string, id: DoorId, now: number) {
@@ -489,6 +510,7 @@ export class FacilityRound {
     const v = this.view;
     v.phase = phase;
     v.lossReason = reason;
+    v.radioSpeaker = '';
     v.duration = Math.min(v.roundSeconds, Math.round((now - this.startedAt) / 1000));
     if (v.fuse === 'carried') {
       v.fuse = 'world';

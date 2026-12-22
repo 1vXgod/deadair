@@ -5,6 +5,7 @@ import { MathUtils, type Group } from 'three';
 import { buildFuse } from './facility/fuse-model';
 import type { Kit } from './facility/kit';
 import { Model } from './facility/Model';
+import { buildHandset } from './facility/radio-models';
 
 // A facility worker: hi-vis orange suit, hard hat, respirator, air pack. Faces +z,
 // feet at y = 0, 1.8 m tall. Eight limbs move; everything else is one mesh per surface.
@@ -88,11 +89,14 @@ export function Worker({
   pose,
   carrying = false,
   torch = false,
+  radio = false,
 }: {
   color: string;
   pose: RefObject<WorkerPose>;
   carrying?: boolean;
   torch?: boolean;
+  /** Talking on the walkie-talkie: held to the face. */
+  radio?: boolean;
 }) {
   const hips = useRef<Group>(null);
   const head = useRef<Group>(null);
@@ -140,6 +144,10 @@ export function Worker({
         arm.rotation.x = -0.72 + s * 0.04;
         arm.rotation.z = -side * 0.12;
         elbow.rotation.x = -0.95;
+      } else if (radio && side > 0) {
+        arm.rotation.x = -0.95;
+        arm.rotation.z = -0.3;
+        elbow.rotation.x = -1.95;
       } else if (torch && side < 0) {
         arm.rotation.x = -0.6 + s * 0.08;
         arm.rotation.z = 0;
@@ -156,6 +164,12 @@ export function Worker({
     <group>
       <group ref={hips} position={[0, 0.86, 0]}>
         <Model build={buildTorso} />
+        {!radio && (
+          // Clipped to the left shoulder strap.
+          <group position={[0.14, 0.43, 0.165]} rotation={[0, 0, -0.12]} scale={0.85}>
+            <Model build={buildHandset} shadow={false} />
+          </group>
+        )}
         <group ref={head} position={[0, 0.64, 0]}>
           <Model build={buildHead} />
           <Model build={build} />
@@ -176,6 +190,11 @@ export function Worker({
               }}
             >
               <Model build={buildForearm} />
+              {radio && !carrying && side > 0 && (
+                <group position={[0, -0.34, 0.06]} rotation={[Math.PI, 0, 0]}>
+                  <Model build={buildHandset} shadow={false} />
+                </group>
+              )}
               {torch && !carrying && side < 0 && (
                 <group position={[0, -0.32, 0.03]} rotation={[Math.PI / 2, 0, 0]}>
                   <Model build={buildTorch} shadow={false} />

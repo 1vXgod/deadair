@@ -28,6 +28,8 @@ export const IDLE_VIEW: GameView = {
   panelEngaged: false,
   exit: 'locked',
   doors: { generator: 'closed', control: 'closed', pump: 'closed' },
+  radioSpeaker: '',
+  stations: [],
   lossReason: 'none',
   duration: 0,
 };

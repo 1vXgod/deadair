@@ -1,13 +1,34 @@
-import { DOOR_IDS, DOORS, EXIT_DOOR, INTERACT_POINTS, type Point3 } from '@deadair/shared';
+import {
+  DOOR_IDS,
+  DOORS,
+  EXIT_DOOR,
+  INTERACT_POINTS,
+  RADIO,
+  shutOpenings,
+  STATION_SPOTS,
+  stationsPowered,
+  type GameView,
+  type OpeningId,
+  type Point3,
+} from '@deadair/shared';
 import { useFrame } from '@react-three/fiber';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Vector3 } from 'three';
 import { translate, useLanguage } from '../../i18n';
+import { waterSurface } from '../facility/water-surface';
 import { activeIncident, gameSignals, useGameStore } from '../game-store';
-import { audio } from './engine';
+import { chargeOf } from '../net/charge';
+import { useRadioStore } from '../net/radio-store';
+import { useRoomStore } from '../net/room-store';
+import { audio, CHARGERS } from './engine';
+import { graph } from './graph';
 
 const forward = new Vector3();
 const GENERATOR: Point3 = { x: 26, y: 1.6, z: -4 };
+const LOW_BATTERY = (100 * RADIO.lowSeconds) / RADIO.batterySeconds;
+/** Seconds between two low-battery beeps while talking. */
+const LOW_BEEP = 6;
+
 const URGENT = new Set([
   'generator.tripped',
   'time.60',
@@ -21,6 +42,9 @@ const URGENT = new Set([
 /** Turns the state of the facility into sound. Lives inside the canvas (needs the camera). */
 export function FacilitySound() {
   const language = useLanguage();
+  const beepAt = useRef(0);
+  const seen = useRef<GameView | null>(null);
+  const shut = useRef<ReadonlySet<OpeningId>>(new Set());
 
   // Things that happened, from the server's effect messages.
   useEffect(
@@ -53,7 +77,13 @@ export function FacilitySound() {
     () =>
       useGameStore.subscribe((state, previous) => {
         if (state.notice && state.notice !== previous.notice) {
-          if (!['fuse.pickedUp'].includes(state.notice.notice)) audio.denied();
+          const { notice } = state.notice;
+          if (notice === 'radio.recharged') audio.radioCharged();
+          else if (notice === 'radio.busy') audio.radioRefused();
+          else if (notice === 'radio.empty') {
+            // If it has only just run out, its own dying sound (below) is enough.
+            if (!useRadioStore.getState().on) audio.radioRefused();
+          } else if (notice !== 'fuse.pickedUp') audio.denied();
         }
         if (state.announcement && state.announcement !== previous.announcement) {
           const { line } = state.announcement;
@@ -72,6 +102,11 @@ export function FacilitySound() {
             }
           }
         }
+        const me = useRoomStore.getState().sessionId;
+        if (now.radioSpeaker !== before.radioSpeaker) {
+          if (now.radioSpeaker === me) audio.radioKey(true);
+          else if (before.radioSpeaker === me) audio.radioKey(false);
+        }
         if (now.generator !== before.generator) {
           if (now.generator === 'tripped') audio.tripped(GENERATOR);
           if (now.generator === 'starting') audio.powerUp();
@@ -86,14 +121,39 @@ export function FacilitySound() {
     [language],
   );
 
+  useEffect(
+    () =>
+      useRadioStore.subscribe((now, before) => {
+        if (now.on === before.on || useGameStore.getState().view.phase !== 'playing') return;
+        if (now.on) audio.radioBack();
+        else audio.radioOff();
+      }),
+    [],
+  );
+
   useEffect(() => () => audio.silence(), []);
 
   useFrame(({ camera, clock }) => {
     camera.getWorldDirection(forward);
-    audio.setListener(camera.position, forward);
-    if (!audio.running) return;
     const view = useGameStore.getState().view;
+    if (seen.current !== view) {
+      seen.current = view;
+      shut.current = shutOpenings(view);
+      for (const [i, { spot }] of view.stations.entries()) {
+        audio.placeLoop(CHARGERS[i]!, STATION_SPOTS[spot]!);
+      }
+    }
+    graph.setWorld(shut.current, waterSurface.y);
+    graph.listen(camera.position, forward);
+    if (!audio.running) return;
     const playing = view.phase === 'playing';
+    const time = clock.elapsedTime;
+    const { battery, on } = useRadioStore.getState();
+    if (playing && on && battery <= LOW_BATTERY && time > beepAt.current) {
+      const talking = view.radioSpeaker === useRoomStore.getState().sessionId;
+      beepAt.current = time + (talking ? LOW_BEEP : LOW_BEEP * 5);
+      audio.radioLow();
+    }
     const blackout = activeIncident('blackout');
     const power = view.generator === 'running';
     audio.setLoop('air', blackout ? 0.05 : 0.16);
@@ -110,13 +170,20 @@ export function FacilitySound() {
       view.pump === 'running' ? 1 : 0.4,
       0.8,
     );
+    for (const [i, name] of CHARGERS.entries()) {
+      const station = stationsPowered(view) ? view.stations[i] : undefined;
+      // A quiet hum on standby; loud, and climbing with the battery, while someone charges.
+      if (!station) audio.setLoop(name, 0);
+      else if (!station.user) audio.setLoop(name, 0.09, 0.8);
+      else audio.setLoop(name, 0.85, 1 + 0.7 * chargeOf(station.user), 0.25);
+    }
     audio.setLoop('water', 0.25 + view.water * 0.8);
     audio.setLoop('steam', activeIncident('steam') ? 0.5 : 0.015, 1, 0.12);
     const left = view.timeLeft;
     audio.setTension(
       !playing ? 0.05 : Math.max(0.15, 1 - left / Math.max(1, view.roundSeconds), view.water),
     );
-    audio.ambience(clock.elapsedTime, {
+    audio.ambience(time, {
       active: true,
       alarm: !playing
         ? 'off'

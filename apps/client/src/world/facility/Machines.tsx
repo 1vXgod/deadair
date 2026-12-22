@@ -9,7 +9,6 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import {
   CanvasTexture,
-  CylinderGeometry,
   type Group,
   MathUtils,
   type Mesh,
@@ -21,34 +20,11 @@ import { activeIncident, useGameStore, worldFx } from '../game-store';
 import { DISPLAY_FONT, SWITCH_HEX } from './decals';
 import { buildFuse } from './fuse-model';
 import type { Kit } from './kit';
+import { blink } from './blink';
+import { Lamp } from './Lamp';
 import { Model } from './Model';
 
-const lampGeometry = new CylinderGeometry(0.035, 0.035, 0.03, 12).rotateX(Math.PI / 2);
-
-/** Small indicator lamp whose colour and brightness are decided every frame. */
-function Lamp({
-  position,
-  color,
-  level,
-  scale = 1,
-}: {
-  position: [number, number, number];
-  color: string | (() => string);
-  level: (time: number) => number;
-  scale?: number;
-}) {
-  const material = useMemo(() => new MeshBasicMaterial({ toneMapped: false }), []);
-  useEffect(() => () => material.dispose(), [material]);
-  useFrame(({ clock }) => {
-    material.color
-      .set(typeof color === 'string' ? color : color())
-      .multiplyScalar(0.06 + 2.4 * level(clock.elapsedTime));
-  });
-  return <mesh geometry={lampGeometry} material={material} position={position} scale={scale} />;
-}
-
 const view = () => useGameStore.getState().view;
-const blink = (time: number, hz = 2) => (Math.sin(time * hz * Math.PI * 2) > 0 ? 1 : 0.08);
 
 // ---------------------------------------------------------------------------
 // Generator
@@ -559,7 +535,7 @@ function LooseFuse() {
       <group rotation={[0, 0.6, 0]} scale={1.25}>
         <Model build={buildFuse} />
       </group>
-      <mesh ref={halo} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.075, 0]}>
+      <mesh ref={halo} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
         <ringGeometry args={[0.24, 0.27, 32]} />
         <meshBasicMaterial color={[1.8, 1.1, 0.3]} toneMapped={false} transparent opacity={0.8} />
       </mesh>

@@ -4,15 +4,17 @@ import {
   ROOM_CAPACITY_MIN,
   type ChatEntry,
 } from '@deadair/shared';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Alert } from '../../components/Feedback';
 import { Icon } from '../../components/Icon';
 import { useErrorMessage, useLanguage, useT } from '../../i18n';
 import { api } from '../../lib/api';
 import { useAuthStore } from '../../stores/auth';
+import { useGameStore } from '../game-store';
 import { roomConnection, useRoomStore, type PlayerView } from '../net/room-store';
 import { useVoiceStore, voice } from '../net/voice';
+import { PlayerVolume } from './PlayerVolume';
 
 function inviteLink(code: string): string {
   return `${location.origin}/play?room=${code}`;
@@ -102,49 +104,24 @@ function ChatLine({ entry }: { entry: ChatEntry }) {
   );
 }
 
-/**
- * Bottom-left chat. Enter opens it (the page releases the pointer), Enter sends,
- * Esc closes. Shows the last 50 lines.
- */
-export function ChatBox({
-  open,
-  docked = false,
-  onClose,
-}: {
-  open: boolean;
-  /** In the lobby the input is always there. */
-  docked?: boolean;
-  onClose: () => void;
-}) {
+/** The lobby's text chat: the last 50 lines. During a round there is only the radio. */
+export function ChatBox() {
   const t = useT();
   const chat = useRoomStore((s) => s.chat);
   const chatError = useRoomStore((s) => s.chatError);
   const me = useRoomStore((s) => s.players.find((p) => p.sessionId === s.sessionId));
   const [text, setText] = useState('');
-  const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
-  useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [chat.length, open]);
+  }, [chat.length]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const trimmed = text.trim();
     if (trimmed) roomConnection.sendChat(trimmed);
     setText('');
-    if (!docked) onClose();
-  }
-
-  function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && !docked) {
-      event.preventDefault();
-      setText('');
-      onClose();
-    }
   }
 
   const errorKey =
@@ -159,45 +136,39 @@ export function ChatBox({
             : null;
 
   return (
-    <div
-      className={`hud chat${docked ? ' chat--docked' : ''}${open ? ' chat--open' : ''}`}
-      data-testid="chat"
-    >
+    <div className="hud chat" data-testid="chat">
       <ol className="chat__list" ref={list} aria-live="polite" aria-label={t('room.chat.title')}>
         {chat.slice(-50).map((entry) => (
           <ChatLine key={entry.id} entry={entry} />
         ))}
       </ol>
       {errorKey && <div className="chat__error">{t(errorKey)}</div>}
-      {open || docked ? (
-        <form onSubmit={submit} className="chat__form">
-          <input
-            ref={input}
-            className="chat__input"
-            value={text}
-            maxLength={CHAT_MESSAGE_MAX_LENGTH}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKeyDown}
-            onBlur={docked ? undefined : onClose}
-            disabled={me?.muted}
-            placeholder={me?.muted ? t('room.chat.muted') : t('room.chat.placeholder')}
-            aria-label={t('room.chat.placeholder')}
-            data-testid="chat-input"
-          />
-        </form>
-      ) : (
-        <div className="hud__muted chat__hint">{t('room.chat.hint')}</div>
-      )}
+      <form onSubmit={submit}>
+        <input
+          className="chat__input"
+          value={text}
+          maxLength={CHAT_MESSAGE_MAX_LENGTH}
+          onChange={(e) => setText(e.target.value)}
+          disabled={me?.muted}
+          placeholder={me?.muted ? t('room.chat.muted') : t('room.chat.placeholder')}
+          aria-label={t('room.chat.placeholder')}
+          data-testid="chat-input"
+        />
+      </form>
     </div>
   );
 }
 
-/** Bottom-right voice controls. The microphone is requested only by "Join voice". */
+/**
+ * Joining and leaving voice, in the lobby, on the results screen and in the pause menu. The
+ * microphone is requested only by "Join voice".
+ */
 export function VoiceControls({ code, openMic }: { code: string; openMic: boolean }) {
   const t = useT();
   const status = useVoiceStore((s) => s.status);
   const transmitting = useVoiceStore((s) => s.transmitting);
-  const canPublish = useVoiceStore((s) => s.canPublish);
+  const muted = useRoomStore((s) => s.players.some((p) => p.sessionId === s.sessionId && p.muted));
+  const inRound = useGameStore((s) => s.view.phase === 'playing');
   const remoteTracks = useVoiceStore((s) => s.remoteTracks);
 
   return (
@@ -226,13 +197,15 @@ export function VoiceControls({ code, openMic }: { code: string; openMic: boolea
       ) : (
         <>
           <div className={`voice__mic${transmitting ? ' voice__mic--live' : ''}`}>
-            {!canPublish
+            {muted
               ? t('room.voice.hostMuted')
-              : transmitting
-                ? t('room.voice.live')
-                : openMic
-                  ? t('room.voice.openMic')
-                  : t('room.voice.pushToTalk')}
+              : inRound
+                ? t('game.radio.hold')
+                : transmitting
+                  ? t('room.voice.live')
+                  : openMic
+                    ? t('room.voice.openMic')
+                    : t('room.voice.pushToTalk')}
           </div>
           <button type="button" className="hud__btn" onClick={() => voice.leave()}>
             {t('room.voice.leave')}
@@ -254,7 +227,6 @@ function PlayerRow({
 }) {
   const t = useT();
   const localMuted = useVoiceStore((s) => s.localMuted[player.userId] ?? false);
-  const volume = useVoiceStore((s) => s.volumes[player.userId] ?? 100);
   const blocked = useVoiceStore((s) => s.blocked[player.userId] ?? false);
   const [blockError, setBlockError] = useState(false);
 
@@ -290,16 +262,7 @@ function PlayerRow({
       </div>
       {!isMe && (
         <div className="players__actions">
-          <label className="players__volume">
-            <span className="sr-only">{t('room.volume', { name: player.displayName })}</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={volume}
-              onChange={(e) => voice.setVolume(player.userId, Number(e.target.value))}
-            />
-          </label>
+          <PlayerVolume player={player} />
           <button
             type="button"
             className="hud__btn"

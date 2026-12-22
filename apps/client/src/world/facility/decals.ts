@@ -1,5 +1,5 @@
 import { type DOORS, LOWER_FLOOR, SWITCH_COLORS, type SwitchColor } from '@deadair/shared';
-import { CanvasTexture, SRGBColorSpace } from 'three';
+import { CanvasTexture, MeshStandardMaterial, SRGBColorSpace } from 'three';
 import type { Vec } from './kit';
 import { seeded } from './textures';
 
@@ -176,7 +176,7 @@ export const DECALS: readonly Decal[] = [
   },
 ];
 
-export function decalTexture(decal: Decal, seed: number): CanvasTexture {
+function decalTexture(decal: Decal, seed: number): CanvasTexture {
   const height = 128;
   const width = Math.min(1024, Math.round((height * decal.size[0]) / decal.size[1]));
   const canvas = document.createElement('canvas');
@@ -232,6 +232,22 @@ export function decalTexture(decal: Decal, seed: number): CanvasTexture {
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;
+}
+
+export function decalMaterial(decal: Decal, seed: number): MeshStandardMaterial {
+  const map = decalTexture(decal, seed);
+  return new MeshStandardMaterial({
+    map,
+    transparent: true,
+    opacity: decal.opacity ?? 1,
+    roughness: 0.75,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    // Signs stay readable in the dark.
+    ...(decal.plate ? { emissive: '#ffffff', emissiveIntensity: 0.22, emissiveMap: map } : {}),
+  });
 }
 
 export const SWITCH_HEX: Record<SwitchColor, string> = {

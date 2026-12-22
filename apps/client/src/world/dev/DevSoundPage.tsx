@@ -1,0 +1,504 @@
+import { DOOR_IDS, OPENINGS, RADIO, ROOM_IDS, ROOMS, SOUND, type OpeningId } from '@deadair/shared';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { Button } from '../../components/Button';
+import { Alert } from '../../components/Feedback';
+import { Icon } from '../../components/Icon';
+import { graph } from '../audio/graph';
+import './dev-sound.css';
+import { REACHES, SoundLab, type LabReading, type Source } from './sound-lab';
+import { DRY, FLOODED, head, SOUND_SCENES, type SoundMoment } from './sound-scenes';
+
+const RECORD_SECONDS = 6;
+const SOURCES: readonly [Source, string][] = [
+  ['person', 'Injured worker'],
+  ['steps', 'Footsteps'],
+  ['machine', 'Charging station'],
+  ['radio', 'Radio'],
+];
+const ROOM_SOUND = { hall: 'large hall', room: 'room', tight: 'small room', flooded: 'flooded' };
+
+const lab = new SoundLab();
+
+/** What the user set by hand. */
+interface Manual {
+  ear: [number, number];
+  sound: [number, number];
+  turn: number;
+  shut: ReadonlySet<OpeningId>;
+  flooded: boolean;
+}
+const MANUAL: Manual = {
+  ear: [6, 4],
+  sound: [6, 1],
+  turn: 0,
+  shut: new Set(['exit']),
+  flooded: false,
+};
+
+/**
+ * Development only (/dev/sound): one sound moves through the real facility, or one voice comes
+ * over the radio, all through the game's own sound chain, so that sound can be checked alone.
+ */
+export function DevSoundPage() {
+  const [started, setStarted] = useState(false);
+  const [source, setSource] = useState<Source>('person');
+  const [scene, setScene] = useState<string>('tour');
+  const [manual, setManual] = useState(MANUAL);
+  const [recording, setRecording] = useState<{ left: number; level: number } | null>(null);
+  const [own, setOwn] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [now, setNow] = useState<{ moment: SoundMoment; index: number; left: number } | null>(null);
+  const [reading, setReading] = useState<LabReading | null>(null);
+  const bars = useRef<(HTMLSpanElement | null)[]>([]);
+  /** When the scene began; 0 starts it over at the next frame. */
+  const began = useRef(0);
+  const live = useRef({ scene, manual, source, silent: false });
+  useEffect(() => {
+    live.current = { scene, manual, source, silent: recording !== null };
+  });
+
+  useEffect(() => {
+    if (!started) return;
+    const ears = lab.output();
+    let running = true;
+    let frame = 0;
+    let shownAt = 0;
+    const loop = () => {
+      const { scene, manual, source, silent } = live.current;
+      if (began.current === 0) began.current = performance.now();
+      const found = locate(scene, (performance.now() - began.current) / 1000, manual);
+      const result = lab.update(found.moment, silent ? null : source);
+      if (performance.now() - shownAt > 60) {
+        shownAt = performance.now();
+        setNow(found);
+        setReading(result);
+      }
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    void (async () => {
+      while (running) {
+        const { left, right } = await ears.read(60);
+        for (const [i, level] of [left, right].entries()) {
+          const share = Math.max(0, Math.min(1, 1 + (20 * Math.log10(level + 1e-6)) / 54));
+          if (bars.current[i]) bars.current[i].style.transform = `scaleX(${share})`;
+        }
+      }
+    })();
+    return () => {
+      running = false;
+      cancelAnimationFrame(frame);
+      ears.stop();
+      lab.stop();
+    };
+  }, [started]);
+
+  // The browser checks steer the lab themselves.
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__deadairLab = lab;
+  }, []);
+
+  function start() {
+    graph.setVolumes({ master: 80, music: 0, sfx: 100, voice: 100 });
+    lab.start();
+    setStarted(true);
+  }
+
+  function choose(next: { source?: Source; scene?: string }) {
+    if (!started) start();
+    began.current = 0;
+    if (next.source) setSource(next.source);
+    if (next.source === 'radio') lab.battery = RADIO.batterySeconds;
+    if (next.scene) setScene(next.scene);
+  }
+
+  async function record() {
+    if (!started) start();
+    setFailed(null);
+    setRecording({ left: RECORD_SECONDS, level: 0 });
+    try {
+      await lab.record(RECORD_SECONDS, (left, level) => setRecording({ left, level }));
+      setOwn(true);
+      began.current = 0;
+      if (source === 'radio') lab.battery = RADIO.batterySeconds;
+    } catch (error) {
+      setFailed(error instanceof Error ? error.message : String(error));
+      lab.useMadeUpVoice();
+    } finally {
+      setRecording(null);
+    }
+  }
+
+  const change = (next: Partial<Manual>) => {
+    setManual((current) => ({ ...current, ...next }));
+    setScene('manual');
+  };
+  /** Taking over by hand starts from where the scene is right now. */
+  const held = (): Partial<Manual> => {
+    const from = now?.moment;
+    return scene === 'manual' || !from
+      ? {}
+      : { ear: [from.ear.x, from.ear.z], sound: [from.sound.x, from.sound.z], shut: from.shut };
+  };
+  const current = now ? SOUND_SCENES[now.index] : undefined;
+  const radio = source === 'radio';
+  const spoken = radio || source === 'person';
+
+  return (
+    <div className="sl">
+      <div className="sl__side">
+        <h1>Sound test</h1>
+        <p className="sl__tip">
+          <Icon name="headphones" size={22} /> Put on headphones and pick a sound.
+        </p>
+        <div className="sl__list" role="radiogroup" aria-label="Sound">
+          {SOURCES.map(([id, label]) => (
+            <label key={id}>
+              <input
+                type="radio"
+                name="source"
+                checked={started && source === id}
+                onChange={() => choose({ source: id })}
+                onClick={() => !started && choose({ source: id })}
+                data-testid={`lab-${id}`}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+
+        {spoken && (
+          <>
+            <h2>Voice</h2>
+            <div className="sl__row">
+              <Button
+                size="sm"
+                onClick={() => void record()}
+                disabled={recording !== null}
+                data-testid="lab-record"
+              >
+                <Icon name="mic" size={16} />
+                {recording
+                  ? `Talk now: ${recording.left.toFixed(0)} s`
+                  : own
+                    ? 'Record again'
+                    : 'Use my own voice'}
+              </Button>
+              {own && !recording && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    lab.useMadeUpVoice();
+                    setOwn(false);
+                  }}
+                >
+                  Use the built-in voice
+                </Button>
+              )}
+            </div>
+            {recording && (
+              <span className="sl__bar">
+                <span style={{ transform: `scaleX(${recording.level})` }} />
+              </span>
+            )}
+            {failed && <Alert tone="error">No recording: {failed}</Alert>}
+            <p className="sl__small">
+              {RECORD_SECONDS} seconds. They stay on this page and are never sent.
+            </p>
+          </>
+        )}
+
+        {radio ? (
+          <>
+            <h2>Battery</h2>
+            <label className="sl__range">
+              <span>Talk time left</span>
+              <input
+                type="range"
+                min={0}
+                max={RADIO.batterySeconds}
+                step={0.5}
+                value={reading?.battery ?? RADIO.batterySeconds}
+                onChange={(e) => (lab.battery = Number(e.target.value))}
+                data-testid="lab-battery"
+              />
+              <output>{(reading?.battery ?? RADIO.batterySeconds).toFixed(0)} s</output>
+            </label>
+            <p className="sl__small">
+              It runs down while the voice talks. Drag it to jump, for example to the last{' '}
+              {RADIO.breakUpSeconds} seconds.
+            </p>
+          </>
+        ) : (
+          <>
+            <h2>What happens</h2>
+            <div className="sl__list" role="radiogroup" aria-label="What happens">
+              {[
+                { id: 'tour', title: 'Tour: all of them' },
+                ...SOUND_SCENES,
+                { id: 'manual', title: 'By hand' },
+              ].map((s) => (
+                <label key={s.id} data-now={started && scene === 'tour' && current?.id === s.id}>
+                  <input
+                    type="radio"
+                    name="scene"
+                    checked={scene === s.id}
+                    onChange={() => choose({ scene: s.id })}
+                  />
+                  {s.title}
+                </label>
+              ))}
+            </div>
+
+            <h2>By hand</h2>
+            <p className="sl__small">
+              Drag either dot on the map. Click a door to open or shut it.
+            </p>
+            <label className="sl__range">
+              <span>Turn your head</span>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                value={manual.turn}
+                onChange={(e) => change({ ...held(), turn: Number(e.target.value) })}
+              />
+              <output>{manual.turn}°</output>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={manual.flooded}
+                onChange={(e) => change({ ...held(), flooded: e.target.checked })}
+              />{' '}
+              Flooded
+            </label>
+          </>
+        )}
+      </div>
+
+      <div className="sl__main">
+        <div className="sl__now" data-testid="lab-now">
+          {!started ? (
+            <strong>Pick a sound on the left to start.</strong>
+          ) : radio ? (
+            <>
+              <strong>On the radio</strong>{' '}
+              <span>
+                Thin and crackling, right at your ear, without direction. It beeps under{' '}
+                {RADIO.lowSeconds} s, breaks up under {RADIO.breakUpSeconds} s and is dead at 0.
+              </span>
+            </>
+          ) : scene === 'manual' ? (
+            <strong>By hand</strong>
+          ) : (
+            <>
+              <strong>{current?.title}</strong> <span>{current?.expect}</span>{' '}
+              <em>{now?.left.toFixed(0)} s</em>
+            </>
+          )}
+        </div>
+        {radio ? (
+          <div className="sl__battery" aria-hidden="true">
+            <Icon name="radio" size={90} />
+            <span>
+              <span
+                style={{
+                  transform: `scaleX(${(reading?.battery ?? RADIO.batterySeconds) / RADIO.batterySeconds})`,
+                }}
+                data-low={(reading?.battery ?? RADIO.batterySeconds) <= RADIO.lowSeconds}
+              />
+            </span>
+          </div>
+        ) : (
+          <Plan
+            moment={now?.moment ?? null}
+            reach={REACHES[source].silent}
+            onMove={(who, at) => change({ ...held(), [who]: at })}
+            onDoor={(id) => {
+              const shut = new Set(now?.moment.shut ?? manual.shut);
+              if (!shut.delete(id)) shut.add(id);
+              change({ ...held(), shut });
+            }}
+          />
+        )}
+        <div className="sl__levels">
+          {['Left ear', 'Right ear'].map((label, i) => (
+            <div key={label}>
+              <span>{label}</span>
+              <span className="sl__bar">
+                <span
+                  ref={(node) => {
+                    bars.current[i] = node;
+                  }}
+                />
+              </span>
+            </div>
+          ))}
+        </div>
+        {!radio && (
+          <dl className="sl__facts" data-testid="lab-facts">
+            <Fact
+              label="Distance"
+              value={reading?.heard && `${reading.heard.distance.toFixed(1)} m`}
+            />
+            <Fact
+              label="Volume"
+              value={reading?.heard && `${Math.round(reading.heard.gain * 100)} %`}
+            />
+            <Fact
+              label="Tone up to"
+              value={reading?.heard && `${(reading.heard.cutoff / 1000).toFixed(1)} kHz`}
+            />
+            <Fact
+              label="In between"
+              value={reading?.heard && (reading.heard.clear ? 'nothing' : 'wall or door')}
+            />
+            <Fact label="You are in a" value={reading && ROOM_SOUND[reading.room]} />
+          </dl>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value ?? '–'}</dd>
+    </div>
+  );
+}
+
+/** The moment to play: a scene of the tour, or what was set by hand. */
+function locate(id: string, elapsed: number, manual: Manual) {
+  if (id === 'manual') {
+    return {
+      moment: {
+        ear: head(...manual.ear),
+        yaw: (-manual.turn * Math.PI) / 180,
+        sound: head(...manual.sound),
+        shut: manual.shut,
+        waterY: manual.flooded ? FLOODED : DRY,
+      },
+      index: -1,
+      left: 0,
+    };
+  }
+  let t = elapsed;
+  let index = SOUND_SCENES.findIndex((s) => s.id === id);
+  if (index >= 0) t %= SOUND_SCENES[index]!.seconds;
+  else {
+    t %= SOUND_SCENES.reduce((sum, s) => sum + s.seconds, 0);
+    index = 0;
+    while (t >= SOUND_SCENES[index]!.seconds) t -= SOUND_SCENES[index++]!.seconds;
+  }
+  const scene = SOUND_SCENES[index]!;
+  return { moment: scene.at(t), index, left: scene.seconds - t };
+}
+
+const VIEW = { x: -33, y: -18, w: 70, h: 58 };
+
+/** The real floor plan, from above, north up. */
+function Plan({
+  moment,
+  reach,
+  onMove,
+  onDoor,
+}: {
+  moment: SoundMoment | null;
+  reach: number;
+  onMove: (who: 'ear' | 'sound', at: [number, number]) => void;
+  onDoor: (id: OpeningId) => void;
+}) {
+  const svg = useRef<SVGSVGElement>(null);
+  const dragging = useRef<'ear' | 'sound' | null>(null);
+
+  function point(event: PointerEvent): [number, number] {
+    const matrix = svg.current!.getScreenCTM()!.inverse();
+    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix);
+    return [p.x, p.y];
+  }
+  function grab(who: 'ear' | 'sound', event: PointerEvent) {
+    dragging.current = who;
+    svg.current?.setPointerCapture(event.pointerId);
+  }
+
+  return (
+    <svg
+      ref={svg}
+      className="sl__plan"
+      viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`}
+      onPointerMove={(event) => dragging.current && onMove(dragging.current, point(event))}
+      onPointerUp={() => (dragging.current = null)}
+      role="img"
+      aria-label="Floor plan with you and the sound"
+    >
+      {ROOM_IDS.map((id) => {
+        const r = ROOMS[id];
+        const wet = moment !== null && moment.waterY > r.floor + SOUND.floodedDepth && r.floor < 0;
+        return (
+          <g key={id}>
+            <rect
+              className={`sl__room${wet ? ' sl__room--wet' : ''}`}
+              x={r.minX}
+              y={r.minZ}
+              width={r.maxX - r.minX}
+              height={r.maxZ - r.minZ}
+            />
+            <text x={r.minX + 0.6} y={r.minZ + 1.6}>
+              {id}
+            </text>
+          </g>
+        );
+      })}
+      {(Object.keys(OPENINGS) as OpeningId[]).map((id) => {
+        const o = OPENINGS[id];
+        const door = id === 'exit' || (DOOR_IDS as readonly string[]).includes(id);
+        const shut = moment?.shut.has(id) ?? id === 'exit';
+        const half = o.width / 2;
+        const [dx, dz] = o.axis === 'x' ? [0, half] : [half, 0];
+        return (
+          <line
+            key={id}
+            className={`sl__gap${shut ? ' sl__gap--shut' : ''}${door ? ' sl__gap--door' : ''}`}
+            x1={o.x - dx}
+            y1={o.z - dz}
+            x2={o.x + dx}
+            y2={o.z + dz}
+            onClick={door ? () => onDoor(id) : undefined}
+          />
+        );
+      })}
+      {moment && (
+        <>
+          <circle className="sl__reach" cx={moment.sound.x} cy={moment.sound.z} r={reach} />
+          <line
+            className="sl__line"
+            x1={moment.ear.x}
+            y1={moment.ear.z}
+            x2={moment.sound.x}
+            y2={moment.sound.z}
+          />
+          <g
+            transform={`translate(${moment.ear.x} ${moment.ear.z}) rotate(${(-moment.yaw * 180) / Math.PI})`}
+            className="sl__ear"
+            onPointerDown={(event) => grab('ear', event)}
+          >
+            <path d="M0 -2.1 L0.75 -0.8 L-0.75 -0.8 Z" />
+            <circle r={0.95} />
+            <text y={3}>you</text>
+          </g>
+          <g
+            transform={`translate(${moment.sound.x} ${moment.sound.z})`}
+            className="sl__sound"
+            onPointerDown={(event) => grab('sound', event)}
+          >
+            <circle r={0.8} />
+          </g>
+        </>
+      )}
+    </svg>
+  );
+}

@@ -1,9 +1,11 @@
-import { objectivesDone, OBJECTIVES, type GameView, type Objective } from '@deadair/shared';
+import { objectivesDone, OBJECTIVES, RADIO, type GameView, type Objective } from '@deadair/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useT, type MessageKey } from '../../i18n';
 import { useGameStore } from '../game-store';
 import { useTargetStore } from '../hand-stores';
+import { liveVoices } from '../net/live-poses';
+import { useRadioStore, type AtStation } from '../net/radio-store';
 import { useRoomStore } from '../net/room-store';
 import { useVoiceStore, voice } from '../net/voice';
 import { formatClock } from './clock';
@@ -179,22 +181,33 @@ export function Captions() {
   );
 }
 
+const NEWS_MS = 6000;
+
+/** Who joined, left or became host. The chat, which says so in the lobby, is not here. */
+function CrewNews() {
+  const t = useT();
+  const last = useRoomStore((s) => s.chat.findLast((entry) => entry.kind === 'system') ?? null);
+  /** Nothing from before the round. */
+  const [old] = useState(last?.id ?? -1);
+  const entry = useTimed(last, NEWS_MS);
+  if (!entry || entry.id <= old) return null;
+  return (
+    <div className="gh-news" role="status" data-testid="crew-news">
+      {t(`room.system.${entry.event}`, { name: entry.name })}
+    </div>
+  );
+}
+
 const BARS = 5;
 
-/** Bottom-left: microphone state with live level bars. */
-function Microphone() {
-  const t = useT();
-  const status = useVoiceStore((s) => s.status);
-  const transmitting = useVoiceStore((s) => s.transmitting);
-  const canPublish = useVoiceStore((s) => s.canPublish);
+/** Moves with a voice; `level` is read every frame, 0…1. */
+function VoiceBars({ level }: { level: () => number }) {
   const bars = useRef<HTMLSpanElement>(null);
-  const on = status === 'on';
   useEffect(() => {
-    if (!on) return;
     let frame = 0;
     let shown = 0;
     const loop = () => {
-      shown += (voice.level * 1.6 - shown) * 0.3;
+      shown += (level() * 1.35 - shown) * 0.3;
       for (const [i, bar] of [...(bars.current?.children ?? [])].entries()) {
         (bar as HTMLElement).dataset.lit = shown * BARS > i + 0.15 ? 'true' : 'false';
       }
@@ -202,52 +215,110 @@ function Microphone() {
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [on]);
-  const label = !on
-    ? t('game.mic.off')
-    : !canPublish
-      ? t('room.voice.hostMuted')
-      : transmitting
-        ? t('room.voice.live')
-        : t('room.voice.pushToTalk');
+  }, [level]);
+  return (
+    <span className="gh-radio__bars" ref={bars} aria-hidden="true">
+      {Array.from({ length: BARS }, (_, i) => (
+        <span key={i} style={{ height: 7 + i * 4 }} />
+      ))}
+    </span>
+  );
+}
+
+const LOW_BATTERY = (100 * RADIO.lowSeconds) / RADIO.batterySeconds;
+const STATION_TEXT: Record<Exclude<AtStation, 'none'>, MessageKey> = {
+  charging: 'game.radio.charging',
+  busy: 'game.radio.stationBusy',
+  noPower: 'game.radio.stationNoPower',
+};
+
+/** Loudness of whoever is on the radio, ours or theirs. */
+function radioLevel(): number {
+  const speaker = useGameStore.getState().view.radioSpeaker;
+  const { players, sessionId } = useRoomStore.getState();
+  if (speaker === '') return 0;
+  if (speaker === sessionId) return voice.level;
+  const player = players.find((p) => p.sessionId === speaker);
+  return (player && liveVoices.get(player.userId)?.loudness) ?? 0;
+}
+
+/** Bottom-left: the walkie-talkie. Battery, who is talking, and the station we stand at. */
+function Radio() {
+  const t = useT();
+  const { battery, on, station } = useRadioStore();
+  const speaker = useGameStore((s) => s.view.radioSpeaker);
+  const sessionId = useRoomStore((s) => s.sessionId);
+  const name = useRoomStore((s) => s.players.find((p) => p.sessionId === speaker)?.displayName);
+  const muted = useRoomStore((s) => s.players.some((p) => p.sessionId === sessionId && p.muted));
+  const inVoice = useVoiceStore((s) => s.status === 'on');
+
+  const state = !on
+    ? 'off'
+    : speaker !== '' && speaker === sessionId
+      ? 'talking'
+      : name
+        ? 'listening'
+        : 'ready';
+  const label = {
+    off: t('game.radio.off'),
+    talking: t('game.radio.onAir'),
+    listening: t('game.radio.from', { name: name ?? '' }),
+    ready: !inVoice
+      ? t('game.radio.noVoice')
+      : muted
+        ? t('room.voice.hostMuted')
+        : t('game.radio.hold'),
+  }[state];
+  const more: MessageKey | null =
+    station !== 'none'
+      ? STATION_TEXT[station]
+      : !on
+        ? 'game.radio.findStation'
+        : !inVoice
+          ? 'game.radio.joinVoice'
+          : null;
+  const low = battery <= LOW_BATTERY;
   return (
     <div
-      className={`gh-mic${on && transmitting ? ' gh-mic--live' : ''}`}
-      data-testid="mic"
-      data-live={on && transmitting}
+      className={`gh-radio gh-radio--${state}${low ? ' gh-radio--low' : ''}`}
+      data-testid="radio"
+      data-state={state}
+      data-battery={battery}
+      data-station={station}
     >
-      <Icon name={on && canPublish ? 'mic' : 'micOff'} size={24} />
-      {on && (
-        <span className="gh-mic__bars" ref={bars} aria-hidden="true">
-          {Array.from({ length: BARS }, (_, i) => (
-            <span key={i} style={{ height: 7 + i * 4 }} />
-          ))}
-        </span>
-      )}
-      <span className="gh-mic__label">{label}</span>
+      <Icon name="radio" size={24} />
+      <span
+        className="gh-radio__battery"
+        role="meter"
+        aria-valuenow={battery}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={t('game.radio.battery')}
+      >
+        <span style={{ transform: `scaleX(${battery / 100})` }} />
+        {station === 'charging' && <Icon name="bolt" size={13} />}
+      </span>
+      {on && <VoiceBars level={radioLevel} />}
+      <span className="gh-radio__label">
+        {label}
+        {more && <small>{t(more)}</small>}
+      </span>
     </div>
   );
 }
 
-/** Names of team mates who are talking or already out. */
-function Team() {
+/** How many are in the lift already. */
+function Evacuated() {
   const t = useT();
   const players = useRoomStore((s) => s.players);
   const evacuating = useGameStore((s) => s.view.exit === 'open');
-  const out = players.filter((p) => p.escaped).length;
-  const talking = players.filter((p) => p.speaking);
+  if (!evacuating) return null;
   return (
-    <div className="gh-team">
-      {talking.map((p) => (
-        <span key={p.sessionId} className="gh-team__talking">
-          <Icon name="mic" size={13} /> {p.displayName}
-        </span>
-      ))}
-      {evacuating && (
-        <span className="gh-team__out" data-testid="evacuated">
-          {t('game.evacuated', { count: out, total: players.filter((p) => p.connected).length })}
-        </span>
-      )}
+    <div className="gh-out" data-testid="evacuated">
+      {t('game.evacuated', {
+        count: players.filter((p) => p.escaped).length,
+        total: players.filter((p) => p.connected).length,
+      })}
     </div>
   );
 }
@@ -261,8 +332,9 @@ export function GameHud({ playing }: { playing: boolean }) {
       {playing && <Prompt />}
       <Notices />
       <div className="gh-bottom">
-        <Team />
-        <Microphone />
+        <CrewNews />
+        <Evacuated />
+        <Radio />
       </div>
     </div>
   );

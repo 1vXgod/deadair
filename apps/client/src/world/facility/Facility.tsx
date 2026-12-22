@@ -1,16 +1,17 @@
 import { useThree } from '@react-three/fiber';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { useEffect, useMemo } from 'react';
-import { MeshStandardMaterial, PlaneGeometry } from 'three';
+import { PlaneGeometry } from 'three';
 import { Dust, Steam } from '../effects/Atmosphere';
 import type { QualityPreset } from '../quality';
 import { facilityBuilding } from './building';
-import { DECALS, decalTexture } from './decals';
+import { decalMaterial, DECALS } from './decals';
 import { Doors } from './Doors';
 import { createEnvironment } from './environment';
 import { LightRig } from './LightRig';
 import { Machines } from './Machines';
 import { facilityMaterials } from './materials';
+import { Stations } from './Stations';
 import { Water } from './Water';
 
 function Decals() {
@@ -19,23 +20,11 @@ function Decals() {
       DECALS.map((decal, i) => ({
         decal,
         geometry: new PlaneGeometry(...decal.size),
-        material: new MeshStandardMaterial({
-          map: decalTexture(decal, i),
-          transparent: true,
-          opacity: decal.opacity ?? 1,
-          roughness: 0.75,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
-          // Signs stay readable in the dark.
-          ...(decal.plate ? { emissive: '#ffffff', emissiveIntensity: 0.22 } : {}),
-        }),
+        material: decalMaterial(decal, i),
       })),
     [],
   );
   useEffect(() => {
-    for (const { decal, material } of items) if (decal.plate) material.emissiveMap = material.map;
     return () => {
       for (const { geometry, material } of items) {
         geometry.dispose();
@@ -102,6 +91,7 @@ export function Facility({ preset }: { preset: QualityPreset }) {
       </RigidBody>
       <Decals />
       <Machines />
+      <Stations />
       <Doors />
       <Water />
       <LightRig preset={preset} />

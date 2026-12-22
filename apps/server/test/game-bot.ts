@@ -42,6 +42,8 @@ export interface GameFields {
   doorGenerator: number;
   doorControl: number;
   round: number;
+  radioSpeaker: string;
+  stations: { spot: number; user: string }[];
 }
 
 export class Bot {

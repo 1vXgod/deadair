@@ -108,6 +108,19 @@ export const DOORS: Record<DoorId, DoorSpec> = {
 /** The blast door in front of the evacuation lift. Opened by the override, never by hand. */
 export const EXIT_DOOR: DoorSpec = { x: 0, y: 0, z: -10, axis: 'z', width: 4.4, height: 3.5 };
 
+export type OpeningId = 'east' | 'west' | 'south' | DoorId | 'exit';
+
+/** Every way from one room to the next, with or without a door. */
+export const OPENINGS: Record<OpeningId, DoorSpec & { rooms: readonly [RoomId, RoomId] }> = {
+  east: { x: 11, y: 0, z: 0, axis: 'x', width: 4, height: 3.4, rooms: ['hall', 'east'] },
+  west: { x: -11, y: 0, z: 0, axis: 'x', width: 4, height: 3.4, rooms: ['hall', 'west'] },
+  south: { x: 0, y: 0, z: 10, axis: 'z', width: 4.4, height: 3.2, rooms: ['hall', 'south'] },
+  generator: { ...DOORS.generator, rooms: ['east', 'generator'] },
+  control: { ...DOORS.control, rooms: ['west', 'control'] },
+  pump: { ...DOORS.pump, rooms: ['south', 'pump'] },
+  exit: { ...EXIT_DOOR, rooms: ['hall', 'exit'] },
+};
+
 /** Standing inside this volume during the evacuation counts as escaped. */
 export const EXIT_ZONE = { minX: -3, maxX: 3, minZ: -16, maxZ: -11 } as const;
 
@@ -130,7 +143,7 @@ export function crossesDoor(
   return Math.abs(cross) <= door.width / 2 + 0.6;
 }
 
-/** Whether a closed door separates two points (used to muffle voices). */
+/** The doors between two points (nothing can be used through a shut one). */
 export function doorsBetween(a: { x: number; z: number }, b: { x: number; z: number }): DoorId[] {
   return DOOR_IDS.filter((id) => {
     const d = DOORS[id];
@@ -163,8 +176,11 @@ export const INTERACTABLE_IDS = [
 ] as const;
 export type InteractableId = (typeof INTERACTABLE_IDS)[number];
 
-/** Where fixed interactables sit (what the player looks at). Fuse and document move. */
-export const INTERACT_POINTS: Record<Exclude<InteractableId, 'fuse' | 'document'>, Point3> = {
+/** Things that lie somewhere else every round. */
+export type LooseId = 'fuse' | 'document';
+
+/** Where fixed interactables sit (what the player looks at). */
+export const INTERACT_POINTS: Record<Exclude<InteractableId, LooseId>, Point3> = {
   'door.generator': { x: 19, y: 1.3, z: 0 },
   'door.control': { x: -19, y: 1.3, z: 0 },
   'door.pump': { x: 0, y: LOWER_FLOOR + 1.3, z: 22 },
@@ -176,6 +192,24 @@ export const INTERACT_POINTS: Record<Exclude<InteractableId, 'fuse' | 'document'
   'pump.panel': { x: 6.4, y: LOWER_FLOOR + 1.4, z: 33 },
   'exit.override': { x: -29.3, y: 1.12, z: -1 },
 };
+
+/**
+ * Where charging stations for the walkie-talkies may hang. Every round uses a few of them, each
+ * in another room. `rotationY` turns the front (+z) into the room.
+ */
+export const STATION_SPOTS: readonly (Point3 & { room: RoomId; rotationY: number })[] = [
+  { x: -19.32, y: 1.3, z: 3.2, room: 'control', rotationY: -Math.PI / 2 },
+  { x: -22, y: 1.3, z: -6.68, room: 'control', rotationY: 0 },
+  { x: -25.2, y: 1.3, z: 4.68, room: 'control', rotationY: Math.PI },
+  { x: 19.32, y: 1.3, z: -4.6, room: 'generator', rotationY: Math.PI / 2 },
+  { x: 29.7, y: 1.3, z: 7.68, room: 'generator', rotationY: Math.PI },
+  { x: 29, y: 1.3, z: -7.68, room: 'generator', rotationY: 0 },
+  { x: 8.68, y: LOWER_FLOOR + 1.5, z: 35.4, room: 'pump', rotationY: -Math.PI / 2 },
+  { x: -8.68, y: LOWER_FLOOR + 1.5, z: 35.6, room: 'pump', rotationY: Math.PI / 2 },
+  { x: 2.6, y: LOWER_FLOOR + 1.5, z: 37.68, room: 'pump', rotationY: Math.PI },
+  { x: -10.68, y: 1.3, z: -5.8, room: 'hall', rotationY: Math.PI / 2 },
+  { x: 4.6, y: 1.3, z: -9.68, room: 'hall', rotationY: 0 },
+];
 
 /** Where the fuse may be hidden at the start of a round. */
 export const FUSE_SPOTS: readonly (Point3 & { room: RoomId })[] = [

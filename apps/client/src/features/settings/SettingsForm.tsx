@@ -8,11 +8,12 @@ import {
   type Language,
   type Settings,
 } from '@deadair/shared';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { Alert, Spinner } from '../../components/Feedback';
 import { useErrorMessage, useT } from '../../i18n';
 import { useSettingsStore } from '../../stores/settings';
+import { VoiceSettings } from './VoiceSettings';
 
 /** The fields this form edits. */
 type Editable = Pick<
@@ -50,8 +51,18 @@ function pick(settings: Settings): Editable {
   };
 }
 
-/** Settings editor used by the Settings page and the in-world pause menu. */
-export function SettingsForm({ compact = false }: { compact?: boolean }) {
+/** Settings editor used by the Settings page, the lobby and the pause menu. */
+export function SettingsForm({
+  compact = false,
+  inRound = false,
+  players,
+}: {
+  compact?: boolean;
+  /** During a round there is only the radio: no open-mic switch. */
+  inRound?: boolean;
+  /** Inside a room: the volume of everyone else. */
+  players?: ReactNode;
+}) {
   const t = useT();
   const errorMessage = useErrorMessage();
   const id = useId();
@@ -173,21 +184,24 @@ export function SettingsForm({ compact = false }: { compact?: boolean }) {
         ))}
       </fieldset>
 
-      <div className="settings-row">
-        <label className="switch">
-          <span style={{ display: 'grid', gap: 2 }}>
-            <span className="settings-row__label">{t('settings.voiceOpenMic')}</span>
-            <span className="field__hint">{t('settings.voiceOpenMicHint')}</span>
-          </span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={draft.voiceOpenMic}
-            onChange={(event) => update('voiceOpenMic', event.target.checked)}
-            data-testid="open-mic"
-          />
-        </label>
-      </div>
+      {!inRound && (
+        <div className="settings-row">
+          <label className="switch">
+            <span style={{ display: 'grid', gap: 2 }}>
+              <span className="settings-row__label">{t('settings.voiceOpenMic')}</span>
+              <span className="field__hint">{t('settings.voiceOpenMicHint')}</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={draft.voiceOpenMic}
+              onChange={(event) => update('voiceOpenMic', event.target.checked)}
+              data-testid="open-mic"
+            />
+          </label>
+        </div>
+      )}
+      <VoiceSettings>{players}</VoiceSettings>
 
       <div className="settings-row">
         <label className="switch">

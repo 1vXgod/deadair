@@ -2,7 +2,7 @@ import { GAME_MESSAGES } from '@deadair/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Bot, leaveAll, start, team, type GameFields } from './game-bot.js';
 import { createTestContext, type TestContext } from './helpers.js';
-import { listen, serverRoom, sleep, waitFor } from './rooms-helpers.js';
+import { listen, playerOf, serverRoom, sleep, waitFor } from './rooms-helpers.js';
 
 let ctx: TestContext;
 let endpoint: string;
@@ -58,5 +58,62 @@ describe('reconnection during a round', () => {
     await a.use('fuse');
     await waitFor(() => a.game.fuseHolder === a.id);
     await again.leave();
+  });
+});
+
+describe('talking during a round', () => {
+  it('leaves only the radio: no chat, one speaker, and only the speaker makes voice noise', async () => {
+    const { bots } = await team(ctx, endpoint, 2);
+    const [a, b] = bots as [Bot, Bot];
+    const said = (text: string) => a.joined.chat.some((m) => m.kind === 'user' && m.text === text);
+    b.send('chat', { text: 'in the lobby' });
+    await waitFor(() => said('in the lobby'));
+    b.send('voice', { level: 7 });
+    await waitFor(() => playerOf(a.joined, b.joined)?.loudness === 7);
+
+    await start(bots);
+    await waitFor(() => playerOf(a.joined, b.joined)?.loudness === 0);
+    b.send('chat', { text: 'during the round' });
+    await waitFor(() => b.joined.errors.includes('invalid'));
+    b.send('voice', { level: 7 });
+    await sleep(200);
+    expect(playerOf(a.joined, b.joined)?.speaking).toBe(false);
+    expect(said('during the round')).toBe(false);
+
+    b.send(GAME_MESSAGES.radio, { on: true });
+    await waitFor(() => a.game.radioSpeaker === b.id);
+    a.send(GAME_MESSAGES.radio, { on: true });
+    await waitFor(() => a.notices.includes('radio.busy'));
+    b.send('voice', { level: 7 });
+    await waitFor(() => playerOf(a.joined, b.joined)?.loudness === 7);
+    await waitFor(() => (playerOf(a.joined, b.joined)?.battery ?? 100) < 100);
+    expect(playerOf(a.joined, a.joined)?.battery).toBe(100);
+    b.send('voice', { level: 16 }); // out of range
+    await waitFor(() => b.joined.errors.filter((e) => e === 'invalid').length === 2);
+    b.send(GAME_MESSAGES.radio, { on: false });
+    await waitFor(() => a.game.radioSpeaker === '');
+    expect(playerOf(a.joined, b.joined)?.speaking).toBe(false);
+
+    // A player muted by the host loses the channel and can't take it.
+    b.send(GAME_MESSAGES.radio, { on: true });
+    await waitFor(() => a.game.radioSpeaker === b.id);
+    a.send('mute', { sessionId: b.id, muted: true });
+    await waitFor(() => a.game.radioSpeaker === '');
+    b.send(GAME_MESSAGES.radio, { on: true });
+    await sleep(200);
+    expect(a.game.radioSpeaker).toBe('');
+  });
+
+  it('tells everyone where the charging stations are and who is using one', async () => {
+    const { room, bots } = await team(ctx, endpoint, 2);
+    const [a, b] = bots as [Bot, Bot];
+    await start(bots);
+    const { round } = serverRoom(room.id);
+    await waitFor(() => b.game.stations.length === round.view.stations.length);
+    expect([...b.game.stations].map((s) => s.spot)).toEqual(round.view.stations.map((s) => s.spot));
+    // Nobody walks there in this test, so the radio's own clock stands still.
+    round.radio.tick = () => {};
+    round.view.stations[1]!.user = a.id;
+    await waitFor(() => b.game.stations[1]?.user === a.id);
   });
 });

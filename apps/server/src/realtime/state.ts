@@ -19,6 +19,12 @@ export const PlayerState = schema(
     isHost: t.boolean(),
     muted: t.boolean(),
     speaking: t.boolean(),
+    /** How loud they talk, 0…15 (0 = silent). */
+    loudness: t.uint8(),
+    /** Walkie-talkie battery, percent. */
+    battery: t.uint8(),
+    /** False once it ran empty, until it has been charged again. */
+    radioOn: t.boolean(),
     /** False while the player is inside the reconnection window. */
     connected: t.boolean(),
     flashlight: t.boolean(),

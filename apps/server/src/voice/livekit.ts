@@ -8,27 +8,35 @@ export interface VoiceTokenRequest {
   /** LiveKit identity: the user id. */
   identity: string;
   name: string;
-  /** False for players the host has muted. */
-  canPublish: boolean;
+  access: VoiceAccess;
+}
+
+/** What a player may do in voice right now. */
+export interface VoiceAccess {
+  talk: boolean;
+  hear: boolean;
 }
 
 /**
- * LiveKit access for proximity voice. The game server is the only token issuer; a
- * token admits one user to one LiveKit room for a short time, with microphone-only
- * publishing (no camera, no screen share, no data channel).
+ * LiveKit access for voice and radio. The game server is the only token issuer; a token
+ * admits one user to one LiveKit room for a short time, with microphone-only publishing (no
+ * camera, no screen share, no data channel).
  */
 export interface VoiceService {
   readonly url: string;
   createToken(request: VoiceTokenRequest): Promise<{ token: string; expiresInSeconds: number }>;
-  /** Server-side mute: revokes (or restores) the participant's permission to publish. */
-  setMuted(roomName: string, identity: string, muted: boolean): Promise<void>;
+  /**
+   * Changes it for someone who is connected. LiveKit then drops their microphone track or
+   * stops sending them the others, so a changed client can't get around it.
+   */
+  setAccess(roomName: string, identity: string, access: VoiceAccess): Promise<void>;
 }
 
-export function publishPermission(canPublish: boolean) {
+function permission({ talk, hear }: VoiceAccess) {
   return {
-    canPublish,
-    canPublishSources: canPublish ? [TrackSource.MICROPHONE] : [],
-    canSubscribe: true,
+    canPublish: talk,
+    canPublishSources: talk ? [TrackSource.MICROPHONE] : [],
+    canSubscribe: hear,
     canPublishData: false,
     canUpdateMetadata: false,
   };
@@ -41,25 +49,23 @@ export function createVoiceService(config: LiveKitConfig): VoiceService {
   return {
     url: config.url,
 
-    async createToken({ roomName, identity, name, canPublish }) {
+    async createToken({ roomName, identity, name, access }) {
       const token = new AccessToken(config.apiKey, config.apiSecret, {
         identity,
         name,
         ttl: VOICE_TOKEN_TTL_SECONDS,
       });
-      const { canPublishSources, ...rest } = publishPermission(canPublish);
+      const { canPublishSources, ...rest } = permission(access);
       token.addGrant({ roomJoin: true, room: roomName, canPublishSources, ...rest });
       return { token: await token.toJwt(), expiresInSeconds: VOICE_TOKEN_TTL_SECONDS };
     },
 
-    async setMuted(roomName, identity, muted) {
+    async setAccess(roomName, identity, access) {
       try {
-        await rooms.updateParticipant(roomName, identity, {
-          permission: publishPermission(!muted),
-        });
+        await rooms.updateParticipant(roomName, identity, { permission: permission(access) });
       } catch (error) {
-        // Not in voice (or the LiveKit room does not exist yet): nothing to revoke. The
-        // muted flag is still applied to any token issued later.
+        // Not in voice (or the LiveKit room does not exist yet): nothing to change. A token
+        // issued later carries the access of that moment.
         if (isNotFound(error)) return;
         throw error;
       }

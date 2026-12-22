@@ -10,19 +10,25 @@ import {
   INTERACT_POINTS,
   PLAYER_CENTER_Y,
   PUMP_WINDOW_MS,
+  RADIO,
   roomAt,
+  ROOMS,
   SEQUENCE_LENGTH,
   spawnCenter,
   SPAWN_POINTS,
+  STATION_SPOTS,
   SWITCH_COLORS,
   WATER_START,
+  wayRound,
   type Announcement,
   type InteractableId,
   type Notice,
+  type Point3,
   type SwitchColor,
   type WorldEffect,
 } from '@deadair/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { stationSets } from '../src/game/radio.js';
 import { facilityMoveError, FacilityRound, type RoundPlayer } from '../src/game/round.js';
 
 /** Deterministic random numbers (mulberry32). */
@@ -47,7 +53,12 @@ class Sim {
 
   constructor(names: string[], seed = 1) {
     for (const [i, id] of names.entries()) {
-      this.players.push({ id, position: spawnCenter(i), connected: true });
+      this.players.push({
+        id,
+        userId: `user-${id}`,
+        position: spawnCenter(i),
+        connected: true,
+      });
     }
     this.round = new FacilityRound({
       players: () => this.players,
@@ -73,14 +84,19 @@ class Sim {
       this.round.tick(this.now);
     }
   }
+  where(target: InteractableId): Point3 {
+    switch (target) {
+      case 'fuse':
+        return this.view.fusePosition;
+      case 'document':
+        return DOCUMENT_SPOTS[this.view.documentSpot]!;
+      default:
+        return INTERACT_POINTS[target];
+    }
+  }
   /** Stands the player next to the target (on its floor) and presses E. */
   use(id: string, target: InteractableId) {
-    const p =
-      target === 'fuse'
-        ? this.view.fusePosition
-        : target === 'document'
-          ? DOCUMENT_SPOTS[this.view.documentSpot]!
-          : INTERACT_POINTS[target];
+    const p = this.where(target);
     this.player(id).position = { x: p.x, y: p.y - 0.4, z: p.z };
     this.now += 200;
     return this.round.interact(id, target, this.now);
@@ -403,5 +419,185 @@ describe('incidents and rounds', () => {
     expect(sim.use('a', 'fuse')).toBe(false);
     const idle = new Sim(['a']);
     expect(idle.use('a', 'fuse')).toBe(false);
+  });
+});
+
+describe('radio', () => {
+  const away = { x: 0, y: PLAYER_CENTER_Y, z: 0 };
+  const radio = () => sim.round.radio;
+  const talk = (id: string) => radio().press(sim.player(id));
+  const battery = (id: string) => radio().battery(sim.player(id));
+  const seconds = (s: number) => sim.advance(s * 1000);
+  /** Uses up some of the battery, away from any station. */
+  const use = (id: string, s: number) => {
+    talk(id);
+    seconds(s);
+    radio().release(id);
+  };
+  const goTo = (id: string, station: number) => {
+    const s = STATION_SPOTS[sim.view.stations[station]!.spot]!;
+    sim.player(id).position = {
+      x: s.x + Math.sin(s.rotationY) * 0.7,
+      y: ROOMS[s.room].floor + PLAYER_CENTER_Y,
+      z: s.z + Math.cos(s.rotationY) * 0.7,
+    };
+  };
+  beforeEach(() => {
+    for (const p of sim.players) p.position = { ...away };
+  });
+
+  it('lets one player speak at a time', () => {
+    expect(talk('a')).toBe(true);
+    expect(talk('b')).toBe(false);
+    expect(sim.noticesOf('b')).toEqual(['radio.busy']);
+    radio().release('b'); // not theirs to give back
+    expect(sim.view.radioSpeaker).toBe('a');
+    radio().release('a');
+    expect(talk('b')).toBe(true);
+  });
+
+  it('holds 30 seconds of talking; listening and waiting use nothing', () => {
+    talk('a');
+    seconds(20);
+    expect(battery('a')).toBeCloseTo(10, 0);
+    expect(battery('b')).toBe(30);
+    radio().release('a');
+    seconds(20);
+    expect(battery('a')).toBeCloseTo(10, 0);
+    talk('a');
+    seconds(10.5);
+    expect(battery('a')).toBe(0);
+    expect(sim.view.radioSpeaker).toBe('');
+    expect(radio().works(sim.player('a'))).toBe(false);
+    expect(radio().works(sim.player('b'))).toBe(true);
+    expect(talk('a')).toBe(false);
+    expect(sim.noticesOf('a')).toEqual(['radio.empty', 'radio.empty']);
+  });
+
+  it('refills nothing when a player leaves and comes back, only when a new round starts', () => {
+    use('a', 31);
+    sim.round.release('a');
+    sim.players.shift();
+    sim.players.push({ id: 'again', userId: 'user-a', position: { ...away }, connected: true });
+    expect(battery('again')).toBe(0);
+    expect(talk('again')).toBe(false);
+    seconds(400);
+    expect(sim.view.phase).toBe('lost');
+    sim.round.start(sim.now);
+    expect(battery('again')).toBe(30);
+    expect(talk('again')).toBe(true);
+  });
+
+  it('charges only at a station with power, in about 20 seconds', () => {
+    use('a', 31);
+    goTo('a', 0);
+    seconds(5);
+    expect(battery('a')).toBe(0);
+    expect(sim.view.stations[0]!.user).toBe('');
+    sim.view.generator = 'running';
+    seconds(1);
+    expect(sim.view.stations[0]!.user).toBe('a');
+    expect(radio().works(sim.player('a'))).toBe(false);
+    seconds(1.5);
+    expect(battery('a')).toBeGreaterThanOrEqual(RADIO.restartSeconds);
+    expect(radio().works(sim.player('a'))).toBe(true);
+    seconds(17);
+    expect(battery('a')).toBeLessThan(30);
+    seconds(1);
+    expect(battery('a')).toBe(30);
+    expect(sim.view.stations[0]!.user).toBe('');
+    expect(sim.noticesOf('a').at(-1)).toBe('radio.recharged');
+  });
+
+  it('charges one player at a time, whoever came first', () => {
+    sim.view.generator = 'running';
+    use('a', 10);
+    use('b', 10);
+    goTo('b', 0);
+    seconds(0.2);
+    goTo('a', 0);
+    seconds(4);
+    expect(sim.view.stations[0]!.user).toBe('b');
+    expect(battery('a')).toBeCloseTo(20, 0);
+    expect(battery('b')).toBeGreaterThan(25);
+    sim.player('b').position = { ...away };
+    seconds(1);
+    expect(sim.view.stations[0]!.user).toBe('a');
+    expect(battery('a')).toBeGreaterThan(20.5);
+    sim.round.release('a'); // disconnected
+    sim.player('a').connected = false;
+    expect(sim.view.stations[0]!.user).toBe('');
+  });
+
+  it('keeps the station but does not charge while its user talks', () => {
+    sim.view.generator = 'running';
+    use('a', 10);
+    goTo('a', 0);
+    seconds(0.2);
+    talk('a');
+    const before = battery('a');
+    seconds(3);
+    expect(sim.view.stations[0]!.user).toBe('a');
+    expect(battery('a')).toBeCloseTo(before - 3, 1);
+  });
+
+  it('puts the stations of each level in different rooms, a long walk apart', () => {
+    for (const [level, count] of [3, 2, 2, 1, 0].entries()) {
+      const s = new Sim(['a'], level);
+      s.round.start(s.now, level + 1);
+      expect(s.view.stations).toHaveLength(count);
+    }
+    const rooms = new Set<string>();
+    for (const set of stationSets(3)) {
+      const spots = set.map((i) => STATION_SPOTS[i]!);
+      expect(new Set(spots.map((p) => p.room)).size).toBe(3);
+      for (const p of spots) {
+        rooms.add(p.room);
+        for (const other of spots) {
+          if (p === other) continue;
+          expect(wayRound(p, other, new Set())!.length).toBeGreaterThanOrEqual(RADIO.stationsApart);
+        }
+      }
+    }
+    expect([...rooms].sort()).toEqual(['control', 'generator', 'hall', 'pump']);
+  });
+
+  it('moves the stations from round to round', () => {
+    const places = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      seconds(400);
+      sim.round.start(sim.now);
+      places.add(sim.view.stations.map((s) => s.spot).join());
+    }
+    expect(places.size).toBeGreaterThan(6);
+  });
+
+  it('is never needed: a team with empty radios can still escape', () => {
+    use('a', 31);
+    use('b', 31);
+    sim.use('a', 'document');
+    expect(sim.documents).toHaveLength(1);
+    sim.restorePower('a');
+    sim.use('a', 'pump.valve');
+    sim.use('b', 'pump.panel');
+    sim.use('b', 'exit.override');
+    for (const p of sim.players) {
+      p.position = { x: EXIT_ZONE.minX + 1, y: PLAYER_CENTER_Y, z: EXIT_ZONE.minZ + 1 };
+    }
+    seconds(1);
+    expect(sim.view.phase).toBe('won');
+    expect(sim.view.radioSpeaker).toBe('');
+  });
+
+  it('frees the channel when the speaker disconnects or the round ends', () => {
+    talk('a');
+    sim.round.release('a');
+    expect(sim.view.radioSpeaker).toBe('');
+    talk('b');
+    sim.view.water = 1;
+    seconds(0.1);
+    expect(sim.view.phase).toBe('lost');
+    expect(sim.view.radioSpeaker).toBe('');
+    expect(talk('b')).toBe(false);
   });
 });

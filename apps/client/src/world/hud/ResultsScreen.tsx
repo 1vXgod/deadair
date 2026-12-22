@@ -5,9 +5,20 @@ import { useT } from '../../i18n';
 import { useGameStore } from '../game-store';
 import { roomConnection, useRoomStore } from '../net/room-store';
 import { formatClock } from './clock';
+import { VoiceControls } from './RoomHud';
 
-/** After a round: what was done, how long it took, and who made it out. */
-export function ResultsScreen({ onAgain, onLeave }: { onAgain: () => void; onLeave: () => void }) {
+/** After a round: what was done, how long it took, and who made it out. Voice is free again. */
+export function ResultsScreen({
+  code,
+  openMic,
+  onAgain,
+  onLeave,
+}: {
+  code: string;
+  openMic: boolean;
+  onAgain: () => void;
+  onLeave: () => void;
+}) {
   const t = useT();
   const view = useGameStore((s) => s.view);
   const players = useRoomStore((s) => s.players);
@@ -66,6 +77,7 @@ export function ResultsScreen({ onAgain, onLeave }: { onAgain: () => void; onLea
             </p>
           </section>
         </div>
+        <VoiceControls code={code} openMic={openMic} />
         <div className="res__actions">
           {amHost ? (
             <>

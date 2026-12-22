@@ -1,5 +1,6 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { PublicOnly, RequireAuth, Root } from './app-shell';
+import { Crash } from './components/Crash';
 import { AppLayout } from './components/layouts';
 import { ForgotPasswordPage, LoginPage, RegisterPage } from './pages/auth-pages';
 import { LobbyPage } from './pages/LobbyPage';
@@ -8,14 +9,22 @@ import { CreditsPage, NotFoundPage, SettingsPage } from './pages/misc-pages';
 import { ProfilePage } from './pages/ProfilePage';
 import { ResetPasswordPage, VerifyEmailPage } from './pages/token-pages';
 
-export const routes: RouteObject[] = [
-  // Art preview, development only: outside the shell, so it needs no server or account.
+const routes: RouteObject[] = [
+  // Development only, outside the shell: no server or account needed. First the art preview.
   ...(import.meta.env.DEV
     ? [
         {
           path: '/dev/scene',
           lazy: async () => ({
             Component: (await import('./world/DevScenePage')).DevScenePage,
+          }),
+          hydrateFallbackElement: null,
+        },
+        // Sound test for one person: footsteps, machines and voices in the facility, and the radio.
+        {
+          path: '/dev/sound',
+          lazy: async () => ({
+            Component: (await import('./world/dev/DevSoundPage')).DevSoundPage,
           }),
           hydrateFallbackElement: null,
         },
@@ -65,5 +74,5 @@ export const routes: RouteObject[] = [
 ];
 
 export function createRouter() {
-  return createBrowserRouter(routes);
+  return createBrowserRouter([{ errorElement: <Crash />, children: routes }]);
 }

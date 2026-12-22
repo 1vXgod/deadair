@@ -862,6 +862,61 @@ textarea.field__input {
   font-weight: 700;
 }
 
+/* Voice choices of this computer */
+.voice-settings {
+  gap: var(--space-3);
+  justify-items: start;
+}
+.voice-settings__tip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--ink-850);
+  border-left: 3px solid var(--sky);
+  line-height: 1.35;
+}
+.voice-settings__tip svg {
+  flex: none;
+  color: var(--sky);
+}
+.voice-settings__mic {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+.voice-settings__mic select {
+  width: 100%;
+}
+.voice-settings__players {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+.voice-settings__players > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.voice-settings__players input {
+  width: 150px;
+}
+.voice-meter {
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  background: var(--ink-700);
+}
+.voice-meter span {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
 @media (max-width: 860px) {
   .panel-grid {
     grid-template-columns: 1fr;
@@ -1372,42 +1427,100 @@ kbd {
   display: grid;
   gap: 10px;
 }
-.gh-mic {
+.gh-news,
+.gh-out {
+  font-weight: 600;
+}
+.gh-news {
+  color: var(--sky);
+}
+.gh-out {
+  color: var(--mint);
+}
+.gh-radio {
   display: flex;
   align-items: center;
-  gap: 10px;
-  color: var(--paper-dim);
+  gap: 12px;
+  color: var(--paper);
 }
-.gh-mic--live {
+.gh-radio--off {
+  color: var(--coral);
+}
+.gh-radio--talking > svg,
+.gh-radio--talking .gh-radio__label {
+  color: var(--gold-hi);
+}
+.gh-radio--listening > svg,
+.gh-radio--listening .gh-radio__label {
+  color: var(--mint);
+}
+.gh-radio__battery {
+  position: relative;
+  display: flex;
+  width: 46px;
+  height: 16px;
+  padding: 2px;
+  border: 1.5px solid currentColor;
+}
+.gh-radio__battery::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: -5px;
+  width: 3px;
+  height: 7px;
+  background: currentColor;
+}
+.gh-radio__battery span {
+  flex: 1;
+  background: var(--mint);
+  transform-origin: left;
+  transition: transform 200ms linear;
+}
+.gh-radio__battery svg {
+  position: absolute;
+  top: -1px;
+  left: 14px;
   color: #fff;
+  fill: currentColor;
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000);
 }
-.gh-mic__bars {
+.gh-radio--low .gh-radio__battery {
+  color: var(--coral);
+}
+.gh-radio--low .gh-radio__battery span {
+  background: var(--coral);
+}
+.gh-radio__bars {
   display: flex;
   align-items: flex-end;
   gap: 3px;
 }
-.gh-mic__bars span {
+.gh-radio__bars span {
   width: 4px;
   background: rgb(255 255 255 / 0.28);
 }
-.gh-mic__bars span[data-lit='true'] {
-  background: var(--mint);
+.gh-radio__bars span[data-lit='true'] {
+  background: currentColor;
 }
-.gh-mic__label {
-  font: 600 17px/1 var(--font-display);
+.gh-radio--talking .gh-radio__bars {
+  color: var(--gold-hi);
+}
+.gh-radio--listening .gh-radio__bars {
+  color: var(--mint);
+}
+.gh-radio__label {
+  font: 600 18px/1 var(--font-display);
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-.gh-team {
-  display: grid;
-  gap: 4px;
-  font-weight: 600;
-}
-.gh-team__talking {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--mint);
+.gh-radio__label small {
+  display: block;
+  margin-top: 5px;
+  color: var(--gold-hi);
+  font: 500 15px/1.1 var(--font-text);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 /* The start-up sheet */
@@ -1698,22 +1811,12 @@ kbd {
   background: var(--mint);
 }
 .chat {
-  left: 28px;
-  bottom: 74px;
-  width: min(340px, 34vw);
-  pointer-events: none;
-}
-.chat--open,
-.chat--docked {
   z-index: 7;
-  padding: var(--space-3);
-  background: rgb(7 9 11 / 0.72);
-  pointer-events: auto;
-}
-.chat--docked {
-  left: auto;
   right: 28px;
   bottom: 24px;
+  width: min(340px, 34vw);
+  padding: var(--space-3);
+  background: rgb(7 9 11 / 0.72);
 }
 .chat__list {
   list-style: none;
@@ -1726,16 +1829,7 @@ kbd {
   gap: 2px;
   text-shadow: 0 1px 2px #000;
 }
-.chat:not(.chat--open, .chat--docked) .chat__list {
-  max-height: 96px;
-  overflow: hidden;
-}
-@keyframes chat-fade {
-  to {
-    opacity: 0;
-  }
-}
-.chat:not(.chat--open, .chat--docked) .chat__line {
+.chat__line {
   animation: chat-fade 1.2s ease 9s forwards;
 }
 .chat__line {
@@ -1747,9 +1841,6 @@ kbd {
 .chat__time {
   color: var(--muted);
   font-size: 13px;
-}
-.chat__hint {
-  text-shadow: 0 1px 2px #000;
 }
 .chat__error {
   color: var(--coral);
@@ -1815,8 +1906,19 @@ kbd {
 .players__tag--live {
   background: rgb(95 224 143 / 0.25);
 }
+.players__volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .players__volume input {
   width: 90px;
+  accent-color: var(--gold);
+}
+.players__volume output {
+  min-width: 42px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 .players__settings {
   display: grid;

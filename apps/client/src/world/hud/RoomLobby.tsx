@@ -8,6 +8,7 @@ import { useT } from '../../i18n';
 import { useGameStore } from '../game-store';
 import { roomConnection, useRoomStore } from '../net/room-store';
 import { helmetColor } from '../helmet';
+import { PlayerVolumes } from './PlayerVolume';
 import { RoomBar, RoomSettings, VoiceControls } from './RoomHud';
 
 /** Before a round: who is here, who is ready, how long the round lasts. */
@@ -55,7 +56,7 @@ export function RoomLobby({
 
         {tab === 'settings' ? (
           <div className="rl__scroll">
-            <SettingsForm compact />
+            <SettingsForm compact players={<PlayerVolumes />} />
           </div>
         ) : (
           <div className="rl__scroll">

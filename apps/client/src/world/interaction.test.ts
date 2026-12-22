@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { IDLE_VIEW } from './game-store';
 import { formatClock } from './hud/clock';
 import { findTarget } from './interaction';
-import { muffle } from './net/proximity';
 
 const playing: GameView = {
   ...IDLE_VIEW,
@@ -60,15 +59,6 @@ describe('findTarget', () => {
     expect(aim(view, eye, behind)?.id).toBe('fuse');
     const shut: GameView = { ...view, doors: { ...view.doors, generator: 'closed' } };
     expect(aim(shut, eye, behind)?.id).toBe('door.generator');
-  });
-});
-
-describe('voice through doors', () => {
-  it('gets duller and quieter with every closed door', () => {
-    expect(muffle(0)).toEqual({ cutoff: 20_000, gain: 1 });
-    expect(muffle(1).cutoff).toBeLessThan(1000);
-    expect(muffle(2).cutoff).toBeLessThan(muffle(1).cutoff);
-    expect(muffle(2).gain).toBeLessThan(muffle(1).gain);
   });
 });
 

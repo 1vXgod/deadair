@@ -12,6 +12,17 @@ import {
   type GameView,
 } from '@deadair/shared';
 
+export const StationState = schema(
+  {
+    /** Index into STATION_SPOTS. */
+    spot: t.uint8(),
+    /** Session id of whoever is charging, or ''. */
+    user: t.string(),
+  },
+  'StationState',
+);
+export type StationState = SchemaType<typeof StationState>;
+
 /** Synced mirror of GameView: small integers, so an idle facility costs nothing. */
 export const GameState = schema(
   {
@@ -36,6 +47,8 @@ export const GameState = schema(
     doorGenerator: t.uint8(),
     doorControl: t.uint8(),
     doorPump: t.uint8(),
+    radioSpeaker: t.string(),
+    stations: t.array(StationState),
     lossReason: t.uint8(),
     duration: t.uint16(),
   },
@@ -69,6 +82,14 @@ export function syncGameState(state: GameState, view: GameView): void {
   state.panelEngaged = view.panelEngaged;
   state.exit = EXIT_STATUSES.indexOf(view.exit);
   for (const id of DOOR_IDS) state[DOOR_FIELDS[id]] = DOOR_STATUSES.indexOf(view.doors[id]);
+  state.radioSpeaker = view.radioSpeaker;
+  while (state.stations.length > view.stations.length) state.stations.pop();
+  view.stations.forEach(({ spot, user }, i) => {
+    let station = state.stations[i];
+    if (!station) state.stations.push((station = new StationState()));
+    station.spot = spot;
+    station.user = user;
+  });
   state.lossReason = LOSS_REASONS.indexOf(view.lossReason);
   state.duration = view.duration;
 }

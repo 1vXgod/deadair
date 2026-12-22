@@ -80,7 +80,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     user,
     password,
     port,
-    persistent: false,
+    persistent: true, // removed below; the library gives up at the first locked file
     onLog: () => {},
     onError: () => {},
   });
@@ -91,7 +91,12 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     adminUrl: `postgres://${user}:${password}@127.0.0.1:${port}/postgres`,
     stop: async () => {
       await server.stop();
-      await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try {
+        await rm(dataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+      } catch (error) {
+        // Windows sometimes keeps a file locked after the server was stopped.
+        console.warn(`Could not remove the test database folder ${dataDir}:`, error);
+      }
     },
   };
 }

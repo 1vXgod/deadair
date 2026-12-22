@@ -8,20 +8,25 @@ import { resolve } from 'node:path';
 const envFile = resolve(import.meta.dirname, '../.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
-const clientPort = Number(process.env.E2E_CLIENT_PORT ?? 5274);
-const apiPort = Number(process.env.E2E_API_PORT ?? 3102);
+/**
+ * `E2E_STACK=1`, `2`…: another complete stack, so that several spec files can run at the same
+ * time (`E2E_STACK=1 pnpm test:e2e round` in one terminal, the rest in another).
+ */
+export const STACK = Number(process.env.E2E_STACK ?? 0);
+const clientPort = Number(process.env.E2E_CLIENT_PORT ?? 5274 + STACK);
+const apiPort = Number(process.env.E2E_API_PORT ?? 3102 + STACK);
 
 export const CLIENT_URL = `http://localhost:${clientPort}`;
 export const API_URL = `http://127.0.0.1:${apiPort}`;
 export const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://localhost:8125';
 /** Marks test emails, so that they can be removed from the shared inbox afterwards. */
-export const MAIL_SENDER = 'e2e@deadair.local';
+export const MAIL_SENDER = `e2e${STACK || ''}@deadair.local`;
 
 function databaseUrl(): string {
   const url = new URL(
     process.env.DATABASE_URL ?? 'postgres://deadair:deadair@localhost:5532/deadair',
   );
-  url.pathname = '/deadair_e2e';
+  url.pathname = STACK ? `/deadair_${STACK}_e2e` : '/deadair_e2e';
   return url.href;
 }
 
@@ -32,7 +37,7 @@ export const SERVER_ENV = {
   ALLOWED_ORIGINS: CLIENT_URL,
   // `e2e:reset` refuses any database whose name does not end in _e2e.
   DATABASE_URL: databaseUrl(),
-  REDIS_KEY_PREFIX: 'deadair-e2e:',
+  REDIS_KEY_PREFIX: `deadair-e2e${STACK || ''}:`,
   MAIL_FROM: `DEAD AIR tests <${MAIL_SENDER}>`,
   // Each run registers several accounts from one address.
   RATE_LIMIT_MULTIPLIER: '50',
@@ -42,5 +47,5 @@ export const CLIENT_ENV = {
   CLIENT_PORT: String(clientPort),
   API_PROXY_TARGET: API_URL,
   // Two Vite servers must not share one dependency cache.
-  VITE_CACHE_DIR: 'node_modules/.vite-e2e',
+  VITE_CACHE_DIR: `node_modules/.vite-e2e${STACK || ''}`,
 };

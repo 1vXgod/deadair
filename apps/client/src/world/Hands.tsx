@@ -5,6 +5,7 @@ import { MathUtils, Object3D, SpotLight, Vector3, type Group } from 'three';
 import { buildFuse } from './facility/fuse-model';
 import type { Kit } from './facility/kit';
 import { Model } from './facility/Model';
+import { buildHandset } from './facility/radio-models';
 import { useGameStore } from './game-store';
 import { useTargetStore, useTorchStore } from './hand-stores';
 import { findTarget, type Target } from './interaction';
@@ -95,6 +96,36 @@ export function CarriedFuse() {
         <Model build={buildGlove} shadow={false} />
       </group>
       <group position={[0.18, -0.05, 0.02]} rotation={[0.2, -0.25, -0.35]}>
+        <Model build={buildGlove} shadow={false} />
+      </group>
+    </group>
+  );
+}
+
+/** The walkie-talkie comes up to the mouth while the channel is ours. */
+export function RaisedRadio() {
+  const mine = useGameStore((s) => s.view.radioSpeaker);
+  const sessionId = useRoomStore((s) => s.sessionId);
+  const group = useRef<Group>(null);
+  const lift = useRef(0);
+  const talking = mine !== '' && mine === sessionId;
+  useFrame(({ camera, clock }, delta) => {
+    const g = group.current;
+    if (!g) return;
+    lift.current = MathUtils.damp(lift.current, talking ? 1 : 0, 11, delta);
+    g.visible = lift.current > 0.02;
+    g.position.copy(camera.position);
+    g.quaternion.slerp(camera.quaternion, 1 - Math.exp(-delta * 24));
+    g.translateX(-0.2);
+    g.translateY(-0.17 - (1 - lift.current) * 0.36 + Math.sin(clock.elapsedTime * 1.7) * 0.003);
+    g.translateZ(-0.4);
+  });
+  return (
+    <group ref={group} visible={false}>
+      <group rotation={[-0.3, 2.75, 0.16]}>
+        <Model build={buildHandset} shadow={false} />
+      </group>
+      <group position={[-0.02, -0.06, 0.03]} rotation={[0.55, 0.3, 0.2]} scale={0.8}>
         <Model build={buildGlove} shadow={false} />
       </group>
     </group>

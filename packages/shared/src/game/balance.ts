@@ -1,0 +1,147 @@
+/**
+ * Every balance value of the game in one place: round, water, radio, sound distances. The
+ * server applies the rules; the client uses the same numbers to show and play them.
+ */
+
+export const ROUND_SECONDS_DEFAULT = 360;
+export const ROUND_SECONDS_MIN = 120;
+export const ROUND_SECONDS_MAX = 900;
+/** What the host can pick in the lobby. */
+export const ROUND_SECONDS_CHOICES = [300, 360, 480, 600] as const;
+
+/** How far (metres, from the eyes) a player can use something. */
+export const INTERACT_RANGE = 2.4;
+/** Extra reach the server tolerates for latency and interpolation. */
+export const INTERACT_SLACK = 0.9;
+/** Repeated presses faster than this are ignored (double-clicks, key repeat). */
+export const INTERACT_COOLDOWN_MS = 180;
+/** Eyes above the capsule centre. */
+export const EYE_OFFSET = 0.72;
+
+/** Presses in the generator start-up sequence. */
+export const SEQUENCE_LENGTH = 4;
+/** Lockout after a wrong sequence. */
+export const GENERATOR_TRIP_MS = 6_000;
+/** Spin-up between the right sequence and power. */
+export const GENERATOR_START_MS = 3_500;
+
+/** Valve and panel must both be engaged within this window, by two different players. */
+export const PUMP_WINDOW_MS = 3_000;
+/** With a single player connected the window is longer and one person may do both. */
+export const PUMP_SOLO_WINDOW_MS = 9_000;
+
+/** Fraction of the facility already under water when the round starts. */
+export const WATER_START = 0.1;
+/** Untouched, the facility floods completely in this multiple of the round length. */
+export const FLOOD_TIME_FACTOR = 1.2;
+/** A tripped generator surges the flood by this much. */
+export const TRIP_FLOOD_SURGE = 0.05;
+/** Seconds the pumps need to empty a completely flooded facility. */
+export const DRAIN_SECONDS = 45;
+/** Surface height at water level 0 (below the pump-room floor) and 1 (over the hall floor). */
+export const WATER_MIN_Y = -1.95;
+export const WATER_MAX_Y = 0.42;
+
+export function waterHeight(level: number): number {
+  return WATER_MIN_Y + (WATER_MAX_Y - WATER_MIN_Y) * Math.min(1, Math.max(0, level));
+}
+
+/** An opened door closes by itself after this long, once nobody stands near it. */
+export const DOOR_AUTO_CLOSE_MS = 9_000;
+export const DOOR_CLEAR_DISTANCE = 2.2;
+/** How long a lockdown keeps a door shut. */
+export const DOOR_LOCKDOWN_MS = 11_000;
+
+/** Random facility failures: the gap between two of them. */
+export const INCIDENT_MIN_MS = 32_000;
+export const INCIDENT_MAX_MS = 55_000;
+
+/** Everyone out wins at once; when time runs out, this share of the team must be out. */
+export const EVAC_REQUIRED_SHARE = 0.5;
+
+/** Server simulation rate of the round. */
+export const ROUND_TICK_MS = 100;
+
+// ---------------------------------------------------------------------------
+// Walkie-talkies: the only way to talk during a round
+// ---------------------------------------------------------------------------
+
+export const RADIO = {
+  /** Seconds of talking in a full battery. Listening is free. */
+  batterySeconds: 30,
+  /** Seconds at a charging station from empty to full. */
+  rechargeSeconds: 20,
+  /** A radio that ran empty switches on again once it holds this many seconds. */
+  restartSeconds: 3,
+  /** Below this many seconds the radio beeps. */
+  lowSeconds: 8,
+  /** Below this the voice starts to break up. */
+  breakUpSeconds: 4,
+  /** Charging stations on levels 1 to 5. */
+  stationsPerLevel: [3, 2, 2, 1, 0],
+  /** Walking distance (metres) between any two stations, at least. */
+  stationsApart: 24,
+  /** How close (metres, from the middle of the body) to stand while charging. */
+  stationRange: 1.7,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Sound (distances in metres)
+// ---------------------------------------------------------------------------
+
+export const SOUND = {
+  /** `full`: full volume up to here; `silent`: nothing from here on. */
+  effects: { full: 2, silent: 30 },
+  footsteps: { full: 1, silent: 16 },
+  machines: { full: 4, silent: 38 },
+  /** A charging station at work. */
+  charger: { full: 2, silent: 30 },
+  /** People calling in the building: injured workers. Players only have the radio. */
+  calls: { full: 2, silent: 25 },
+  /** Alarms and the big exit door. */
+  loud: { full: 6, silent: 60 },
+  /** Exponent of the natural fall-off (1 is physically exact, lower carries better). */
+  falloff: 0.7,
+  /** Low-pass: right next to you, and at the end of a sound's reach. */
+  cutoffNear: 18_000,
+  cutoffFar: 1_500,
+  /** Per wall and per shut door on the straight line. */
+  wallGain: 0.3,
+  wallCutoff: 420,
+  doorGain: 0.42,
+  doorCutoff: 620,
+  /** Round a corner through open doorways. */
+  cornerGain: 0.8,
+  cornerCutoffFactor: 0.45,
+  /** A shut door makes the way round this much less attractive. */
+  doorDetourMetres: 14,
+  /** Checks per second for walls and doors between a sound and the listener. */
+  occlusionHz: 10,
+  /** Seconds for volume and tone to follow a change. */
+  smoothing: 0.09,
+  /** Room size (cubic metres) from which a room echoes like a hall / like a room. */
+  hallVolume: 2_200,
+  roomVolume: 420,
+  /** Water this deep over the floor makes a room sound flooded: dull, with a muddy echo. */
+  floodedDepth: 0.35,
+  floodedCutoff: 3_200,
+  /** Echo per kind of room: length, volume, tone (Hz) and the gap before it starts (seconds). */
+  reverb: {
+    hall: { seconds: 2.1, level: 0.3, cutoff: 4_200, delay: 0.022 },
+    room: { seconds: 0.8, level: 0.17, cutoff: 5_200, delay: 0.008 },
+    tight: { seconds: 0.32, level: 0.12, cutoff: 5_800, delay: 0.002 },
+    flooded: { seconds: 1.1, level: 0.24, cutoff: 850, delay: 0.01 },
+  },
+} as const;
+
+/**
+ * How loud players talk compared with how they usually talk: decibels, and the same as a number
+ * from 0 to 1. Only this number is sent besides the voice itself.
+ */
+export const LOUDNESS = {
+  whisper: { db: -14, level: 0.15 },
+  normal: { db: 0, level: 0.5 },
+  shout: { db: 12, level: 1 },
+} as const;
+/** The number travels as a whole number from 0 (not talking) to this. */
+export const LOUDNESS_STEPS = 15;

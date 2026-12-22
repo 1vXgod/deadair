@@ -268,7 +268,7 @@ describe('host permissions', () => {
     await waitFor(() => a.room.state.players.size === 2);
     a.room.send('mute', { sessionId: b.room.sessionId, muted: true });
     await waitFor(() => playerOf(b, b)?.muted === true);
-    b.room.send('speaking', { speaking: true });
+    b.room.send('voice', { level: 9 });
     b.room.send('chat', { text: 'can anyone hear me' });
     await waitFor(() => b.errors.includes('chat_muted'));
     expect(playerOf(a, b)?.speaking).toBe(false);

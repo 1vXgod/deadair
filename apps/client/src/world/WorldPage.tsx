@@ -12,6 +12,7 @@ import { useAuthStore } from '../stores/auth';
 import { useEffectiveSettings } from '../stores/settings';
 import { audio } from './audio/engine';
 import { FacilitySound } from './audio/FacilitySound';
+import { graph } from './audio/graph';
 import { AdaptiveResolution, CinematicCamera } from './cinematic';
 import { FrameCap } from './FrameCap';
 import { LOBBY_SHOTS } from './shots';
@@ -20,9 +21,10 @@ import { loadDisplayFont } from './facility/decals';
 import { Facility } from './facility/Facility';
 import { useGameStore } from './game-store';
 import { useTargetStore, useTorchStore } from './hand-stores';
-import { CarriedFuse, Interactor, Torches } from './Hands';
+import { CarriedFuse, Interactor, RaisedRadio, Torches } from './Hands';
 import { DocumentOverlay } from './hud/DocumentOverlay';
 import { Captions, GameHud } from './hud/GameHud';
+import { PlayerVolumes } from './hud/PlayerVolume';
 import { ResultsScreen } from './hud/ResultsScreen';
 import { ChatBox, ConnectionBanner, PlayerList, VoiceControls } from './hud/RoomHud';
 import { RoomLobby } from './hud/RoomLobby';
@@ -36,9 +38,8 @@ import { qualityPreset } from './quality';
 import { NetworkSync, OwnWorker, RemotePlayers } from './RemotePlayers';
 import { GAME_FOV, RENDERER } from './renderer';
 
-/** `ui`: the pointer was released on purpose for the chat, the player list or a result. */
+/** `ui`: the pointer was released on purpose for the player list or a result. */
 type Mode = 'intro' | 'playing' | 'paused' | 'ui';
-type Panel = 'chat' | 'players' | null;
 
 const fontReady = loadDisplayFont();
 
@@ -63,8 +64,7 @@ function ControlsHint() {
     ['E', t('world.controls.use')],
     ['F', t('world.controls.torch')],
     ['G', t('world.controls.drop')],
-    ['V', t('world.controls.talk')],
-    ['Enter', t('world.controls.chat')],
+    ['R', t('world.controls.radio')],
     ['Tab', t('world.controls.players')],
     ['Esc', t('world.controls.pause')],
   ];
@@ -105,7 +105,7 @@ function Round({ code }: { code: string }) {
   const snapshot = useRef(createPlayerSnapshot());
   const netStatus = useRoomStore((s) => s.status);
   const phase = useGameStore((s) => s.view.phase);
-  const [panel, setPanel] = useState<Panel>(null);
+  const [showPlayers, setShowPlayers] = useState(false);
   /** Set right before we release the pointer ourselves, so it doesn't open the pause menu. */
   const releasing = useRef(false);
 
@@ -125,16 +125,14 @@ function Round({ code }: { code: string }) {
   }, [code]);
 
   useEffect(() => {
-    voice.configure({
-      openMic: settings.voiceOpenMic,
-      masterVolume: settings.masterVolume,
-      voiceVolume: settings.voiceVolume,
-    });
-    audio.setVolumes({
+    voice.configure({ openMic: settings.voiceOpenMic });
+    graph.setVolumes({
       master: settings.masterVolume,
       music: settings.musicVolume,
       sfx: settings.sfxVolume,
+      voice: settings.voiceVolume,
     });
+    audio.setSpeechVolume((settings.masterVolume / 100) * (settings.sfxVolume / 100));
   }, [
     settings.voiceOpenMic,
     settings.masterVolume,
@@ -150,7 +148,8 @@ function Round({ code }: { code: string }) {
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
-  const releasePointer = useCallback(() => {
+  const openPlayers = useCallback(() => {
+    setShowPlayers(true);
     if (document.pointerLockElement) {
       releasing.current = true;
       document.exitPointerLock();
@@ -158,14 +157,6 @@ function Round({ code }: { code: string }) {
       setMode('ui');
     }
   }, []);
-
-  const openPanel = useCallback(
-    (next: Exclude<Panel, null>) => {
-      setPanel(next);
-      releasePointer();
-    },
-    [releasePointer],
-  );
 
   const requestLock = useCallback(() => {
     const canvas = canvasRef.current;
@@ -187,7 +178,7 @@ function Round({ code }: { code: string }) {
       if (locked) {
         setMode('playing');
         setShowSettings(false);
-        setPanel(null);
+        setShowPlayers(false);
       } else if (releasing.current) {
         releasing.current = false;
         setMode('ui');
@@ -211,7 +202,7 @@ function Round({ code }: { code: string }) {
   const [seenPhase, setSeenPhase] = useState(phase);
   if (seenPhase !== phase) {
     setSeenPhase(phase);
-    setPanel(null);
+    setShowPlayers(false);
     setShowSettings(false);
     setMode(phase !== 'playing' ? 'ui' : document.pointerLockElement ? 'playing' : 'intro');
   }
@@ -242,37 +233,40 @@ function Round({ code }: { code: string }) {
   // Full speed only while playing; menus over the scene save power and heat.
   const frameCap = ready && mode === 'paused' ? 10 : phase === 'playing' ? null : 60;
 
-  const closePanel = useCallback(() => {
-    setPanel(null);
+  const closePlayers = useCallback(() => {
+    setShowPlayers(false);
     if (useGameStore.getState().view.phase === 'playing') requestLock();
   }, [requestLock]);
 
-  // Enter = chat, Tab = player list, V = push-to-talk.
+  // Tab = player list, R = radio. V talks only outside a round.
   useEffect(() => {
     const typing = () => {
       const tag = document.activeElement?.tagName;
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     };
     const down = (event: globalThis.KeyboardEvent) => {
-      if (event.code === 'KeyV' && !event.repeat && !typing()) {
+      if (event.code === 'KeyV' && !event.repeat && phase !== 'playing' && !typing()) {
         voice.setPushToTalk(true);
         return;
       }
-      if (event.code === 'Tab' && (active || (mode === 'ui' && panel === 'players'))) {
-        event.preventDefault();
-        if (panel === 'players') closePanel();
-        else openPanel('players');
+      if (event.code === 'KeyR' && !event.repeat && active) {
+        if (!voice.setRadioKey(true)) audio.radioRefused();
         return;
       }
-      if (active && (event.code === 'Enter' || event.code === 'NumpadEnter')) {
+      if (event.code === 'Tab' && (active || (mode === 'ui' && showPlayers))) {
         event.preventDefault();
-        openPanel('chat');
+        if (showPlayers) closePlayers();
+        else openPlayers();
       }
     };
     const up = (event: globalThis.KeyboardEvent) => {
       if (event.code === 'KeyV') voice.setPushToTalk(false);
+      if (event.code === 'KeyR') voice.setRadioKey(false);
     };
-    const blur = () => voice.setPushToTalk(false);
+    const blur = () => {
+      voice.setPushToTalk(false);
+      voice.setRadioKey(false);
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
@@ -281,7 +275,7 @@ function Round({ code }: { code: string }) {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [active, mode, panel, openPanel, closePanel]);
+  }, [active, mode, phase, showPlayers, openPlayers, closePlayers]);
 
   const start = useCallback(() => {
     // Inside the click: the host goes straight in, without a second click.
@@ -354,6 +348,7 @@ function Round({ code }: { code: string }) {
           <RemotePlayers />
           <Interactor active={active} snapshot={snapshot} />
           <CarriedFuse />
+          <RaisedRadio />
           <Torches remote={preset.bloom} />
           <FacilitySound />
           <AdaptiveResolution range={preset.dpr} />
@@ -380,23 +375,24 @@ function Round({ code }: { code: string }) {
           <DocumentOverlay enabled={active} />
         </>
       )}
-      {finished && <ResultsScreen onAgain={start} onLeave={leave} />}
+      {finished && (
+        <ResultsScreen
+          code={code}
+          openMic={settings.voiceOpenMic}
+          onAgain={start}
+          onLeave={leave}
+        />
+      )}
 
       {joined && (
         <>
           <ConnectionBanner />
-          {!finished && (
-            <ChatBox
-              open={panel === 'chat' && mode === 'ui'}
-              docked={phase === 'lobby'}
-              onClose={closePanel}
-            />
-          )}
-          {panel === 'players' && mode === 'ui' && inRound && <PlayerList onClose={closePanel} />}
+          {phase === 'lobby' && <ChatBox />}
+          {showPlayers && mode === 'ui' && inRound && <PlayerList onClose={closePlayers} />}
         </>
       )}
 
-      {ready && inRound && (mode === 'intro' || (mode === 'ui' && panel === null)) && (
+      {ready && inRound && (mode === 'intro' || (mode === 'ui' && !showPlayers)) && (
         <div className="world__overlay">
           <div className="world__card">
             <Button variant="primary" size="lg" onClick={requestLock} data-testid="click-to-play">
@@ -420,7 +416,7 @@ function Round({ code }: { code: string }) {
             <h2 id="pause-title">{showSettings ? t('world.settings') : t('world.paused')}</h2>
             {showSettings ? (
               <>
-                <SettingsForm compact />
+                <SettingsForm compact inRound players={<PlayerVolumes />} />
                 <Button variant="ghost" onClick={() => setShowSettings(false)}>
                   <Icon name="arrowLeft" />
                   {t('common.back')}

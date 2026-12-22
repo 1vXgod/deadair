@@ -53,6 +53,10 @@ export default defineConfig(
     },
   },
   {
+    files: ['apps/client/public/**/*.js'],
+    languageOptions: { globals: globals.browser },
+  },
+  {
     files: [
       'apps/server/**/*.ts',
       'packages/**/*.ts',

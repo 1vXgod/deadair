@@ -7,7 +7,6 @@ import {
   PLAYER_HALF_HEIGHT as HALF_HEIGHT,
   PLAYER_RADIUS as RADIUS,
   RESPAWN_Y,
-  roomAt,
   SPRINT_SPEED,
   WALK_SPEED,
 } from '@deadair/shared';
@@ -22,7 +21,7 @@ import {
 import { useEffect, useRef, type RefObject } from 'react';
 import { MathUtils, Vector3 } from 'three';
 import { audio } from './audio/engine';
-import { waterSurface } from './facility/water-surface';
+import { STEP_VOLUME, stepSurface, STRIDE, waterDepth } from './audio/steps';
 import { activeIncident, useGameStore } from './game-store';
 import { SPAWN_POSITION, type PlayerSnapshot } from './player-state';
 
@@ -145,8 +144,7 @@ export function Player({
     }
 
     const current = rb.translation();
-    const feet = current.y - CENTER_Y;
-    const depth = roomAt(current.x, current.z, 1) ? waterSurface.y - feet : 0;
+    const depth = waterDepth(current);
     const floating = depth > FLOAT_DEPTH;
     // Knee-deep slows you down; waist-deep nearly halves your speed.
     const drag = MathUtils.lerp(1, 0.52, MathUtils.clamp((depth - 0.15) / 0.9, 0, 1));
@@ -175,7 +173,7 @@ export function Player({
       v.y = -1; // keep contact with the ground and slopes
       if (jumpPressed && !jumpHeld.current) {
         v.y = JUMP_SPEED * (depth > 0.4 ? 0.7 : 1);
-        audio.footstep(current, depth > 0.05 ? 'water' : 'concrete', 0.7);
+        audio.footstep(current, stepSurface(current), 0.7);
       }
     } else {
       v.y -= GRAVITY * delta;
@@ -192,7 +190,7 @@ export function Player({
     if (wasRising && !floating && movement.y < v.y * delta * 0.5) v.y = 0;
     if (grounded.current && !wasGrounded && fallSpeed.current < -2) {
       dip.current = Math.min(0.16, -fallSpeed.current * 0.018);
-      audio.footstep(current, depth > 0.05 ? 'water' : 'concrete', 1);
+      audio.footstep(current, stepSurface(current), 1);
       fallSpeed.current = 0;
     }
 
@@ -225,14 +223,10 @@ export function Player({
     const speed = Math.hypot(movement.x, movement.z) / Math.max(delta, 1e-4);
     if (grounded.current && speed > 0.6) {
       const before = Math.floor(stride.current);
-      stride.current += (speed * delta) / (sprinting ? 1.45 : 1.05);
+      const gait = sprinting ? 'run' : 'walk';
+      stride.current += (speed * delta) / STRIDE[gait];
       if (Math.floor(stride.current) !== before) {
-        const metal = Math.abs(next.x) < 2.6 && next.z > 11.5 && next.z < 19;
-        audio.footstep(
-          next,
-          depth > 0.05 ? 'water' : metal ? 'metal' : 'concrete',
-          sprinting ? 0.85 : 0.5,
-        );
+        audio.footstep(next, stepSurface(next), STEP_VOLUME[gait]);
       }
     }
 

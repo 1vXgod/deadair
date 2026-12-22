@@ -166,7 +166,7 @@ export function registerRoomRoutes(
       roomName: room.id,
       identity: user.id,
       name: member.displayName,
-      canPublish: !member.muted,
+      access: member.voice,
     });
     return {
       url: voice.url,

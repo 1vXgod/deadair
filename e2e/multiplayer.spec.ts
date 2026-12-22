@@ -57,6 +57,14 @@ test('two players: create, join by code, movement, chat, reload restore, kick', 
     a.page.locator(`[data-testid="lobby-players"] [data-name="${b.username}"]`),
   ).toHaveAttribute('data-ready', 'true');
 
+  // Chat both ways, in the lobby only.
+  await a.page.getByTestId('chat-input').fill('hello from A <b>bold</b>');
+  await a.page.keyboard.press('Enter');
+  await expect(b.page.getByTestId('chat')).toContainText('hello from A <b>bold</b>');
+  await b.page.getByTestId('chat-input').fill('hi A, B here');
+  await b.page.keyboard.press('Enter');
+  await expect(a.page.getByTestId('chat')).toContainText('hi A, B here');
+
   // The round starts for both. A walks forward; B sees A's position change.
   await startRound(a.page, b.page);
   await expect.poll(async () => (await remotePositions(b.page)).length).toBe(1);
@@ -71,17 +79,6 @@ test('two players: create, join by code, movement, chat, reload restore, kick', 
     })
     .toBeGreaterThan(1);
 
-  // Chat both ways (Enter opens, Enter sends).
-  await a.page.keyboard.press('Enter');
-  await a.page.getByTestId('chat-input').fill('hello from A <b>bold</b>');
-  await a.page.keyboard.press('Enter');
-  await expect(b.page.getByTestId('chat')).toContainText('hello from A <b>bold</b>');
-
-  await b.page.keyboard.press('Enter');
-  await b.page.getByTestId('chat-input').fill('hi A, B here');
-  await b.page.keyboard.press('Enter');
-  await expect(a.page.getByTestId('chat')).toContainText('hi A, B here');
-
   // B reloads and is restored into the same room without a fresh join.
   // Both pause (the scene then renders at a low rate) so the reload isn't starved of CPU.
   await a.page.evaluate(() => document.exitPointerLock());
@@ -93,8 +90,8 @@ test('two players: create, join by code, movement, chat, reload restore, kick', 
   await expect(b.page.getByTestId('world')).toHaveAttribute('data-phase', 'playing');
   await expect(b.page.getByTestId('time-left')).toHaveText(/^0[1-9]:/);
   await expect.poll(async () => (await remotePositions(b.page)).length).toBe(1);
-  await expect(b.page.getByTestId('chat')).toContainText('hello from A');
-  await expect(a.page.getByTestId('chat')).not.toContainText(`${b.username} left`);
+  await expect(b.page.getByTestId('chat')).toHaveCount(0);
+  await expect(a.page.getByTestId('crew-news')).toHaveCount(0);
 
   // A (host) resumes from the pause menu and kicks B from the player list.
   await a.page.getByRole('button', { name: 'Resume' }).click();

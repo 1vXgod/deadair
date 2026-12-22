@@ -6,7 +6,7 @@ import {
   type Point3,
   type SwitchColor,
 } from './layout.js';
-import { ROUND_SECONDS_MAX, ROUND_SECONDS_MIN } from './rules.js';
+import { ROUND_SECONDS_MAX, ROUND_SECONDS_MIN } from './balance.js';
 
 // Enumerations travel as their index (uint8) in the synced room state.
 
@@ -31,6 +31,14 @@ export type DoorStatus = (typeof DOOR_STATUSES)[number];
 export const LOSS_REASONS = ['none', 'time', 'flood'] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];
 
+/** A charging station for walkie-talkies. */
+export interface Station {
+  /** Index into STATION_SPOTS. */
+  spot: number;
+  /** Session id of whoever is charging there, or ''. */
+  user: string;
+}
+
 /** Everything about a round that every player may know. The switch sequence is not here. */
 export interface GameView {
   phase: GamePhase;
@@ -52,6 +60,10 @@ export interface GameView {
   panelEngaged: boolean;
   exit: ExitStatus;
   doors: Record<DoorId, DoorStatus>;
+  /** Session id of whoever is talking on the radio, or ''. */
+  radioSpeaker: string;
+  /** The charging stations of this round. */
+  stations: Station[];
   lossReason: LossReason;
   /** Seconds the finished round lasted. */
   duration: number;
@@ -81,6 +93,8 @@ export const roundSettingsMessageSchema = z.strictObject({
   roundSeconds: z.int().min(ROUND_SECONDS_MIN).max(ROUND_SECONDS_MAX),
 });
 export const flashlightMessageSchema = z.strictObject({ on: z.boolean() });
+/** The radio's talk key went down or up. */
+export const radioMessageSchema = z.strictObject({ on: z.boolean() });
 
 // ---------------------------------------------------------------------------
 // Server → client
@@ -101,6 +115,9 @@ export const NOTICES = [
   'exit.systemsOffline',
   'exit.open',
   'door.locked',
+  'radio.busy',
+  'radio.empty',
+  'radio.recharged',
 ] as const;
 export type Notice = (typeof NOTICES)[number];
 
@@ -154,6 +171,7 @@ export const GAME_MESSAGES = {
   interact: 'game.interact',
   drop: 'game.drop',
   flashlight: 'game.flashlight',
+  radio: 'game.radio',
 } as const;
 
 export const GAME_EVENTS = {

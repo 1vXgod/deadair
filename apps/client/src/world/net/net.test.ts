@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { angleDelta, INTERPOLATION_DELAY_MS, SnapshotBuffer } from './interpolation';
 import { parseNetSim } from './netsim';
-import { proximityGain, speakerGain } from './proximity';
+import { speakerVolume } from './speaker-volume';
 
 const pose = (x: number, yaw = 0, state = 1) => ({ x, y: 1, z: 0, yaw, state });
 
@@ -51,25 +51,14 @@ describe('SnapshotBuffer', () => {
   });
 });
 
-describe('proximity voice', () => {
-  it('is full volume within 3 m and silent beyond 25 m, linear between', () => {
-    expect(proximityGain(0)).toBe(1);
-    expect(proximityGain(3)).toBe(1);
-    expect(proximityGain(14)).toBeCloseTo(0.5);
-    expect(proximityGain(25)).toBe(0);
-    expect(proximityGain(80)).toBe(0);
-  });
-
-  it('applies master and per-player volume, and silences muted or blocked players', () => {
-    expect(
-      speakerGain({ masterVolume: 80, playerVolume: 50, locallyMuted: false, blocked: false }),
-    ).toBeCloseTo(0.4);
-    expect(
-      speakerGain({ masterVolume: 80, playerVolume: 100, locallyMuted: true, blocked: false }),
-    ).toBe(0);
-    expect(
-      speakerGain({ masterVolume: 80, playerVolume: 100, locallyMuted: false, blocked: true }),
-    ).toBe(0);
+describe('volume per player', () => {
+  it('follows the slider and is nothing for muted or blocked players', () => {
+    const nobody = { percent: undefined, locallyMuted: undefined, blocked: undefined };
+    expect(speakerVolume(nobody)).toBe(1);
+    expect(speakerVolume({ ...nobody, percent: 50 })).toBe(0.5);
+    expect(speakerVolume({ ...nobody, percent: 200 })).toBe(2);
+    expect(speakerVolume({ ...nobody, percent: 200, locallyMuted: true })).toBe(0);
+    expect(speakerVolume({ ...nobody, blocked: true })).toBe(0);
   });
 });
 

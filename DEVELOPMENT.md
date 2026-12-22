@@ -2,7 +2,8 @@
 
 ## State
 
-The MVP is playable from start to finish: menu, room, lobby, round, results, play again.
+The game is playable from start to finish: menu, room, lobby, round, results, play again. What gets
+built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in these steps:
 
 | Phase                 | State                                                                                |
 | --------------------- | ------------------------------------------------------------------------------------ |
@@ -30,7 +31,19 @@ The MVP is playable from start to finish: menu, room, lobby, round, results, pla
 - **Frame rate**: rounds run at the screen's refresh rate; menus, the lobby and results are capped
   near 60 fps, and the pause menu near 10. Browsers without a graphics card get the Low preset and a
   still menu picture.
-- **Voice through closed doors** is low-passed and quieter, per door in between.
+- **All balance numbers** are in `packages/shared/src/game/balance.ts`.
+- **Radio only during a round.** `TeamRadio` (`apps/server/src/game/radio.ts`) decides who is
+  talking, counts every battery and fills it at the charging stations. `VoiceGate`
+  (`apps/server/src/voice/gate.ts`) passes that on to LiveKit as permissions: a radio at zero can
+  neither publish nor subscribe, so a changed client gains nothing.
+- **Sound in the building** (`apps/client/src/world/audio`): `graph.ts` is the chain every sound goes
+  through, `packages/shared/src/game/acoustics.ts` works out distance, walls, doors and water. Voices are played
+  only through this chain. Every change glides, because jumps are heard as clicks.
+- **Charging stations** are drawn from `STATION_SPOTS` in `layout.ts`, each in a different part of
+  the building.
+- **Crash screen.** Errors inside React show `Crash.tsx`. If the app can't even start,
+  `apps/client/public/crash.js` shows the message. It is a separate plain script so that a broken
+  build can't break it too.
 - `react-hooks/immutability` is off for `apps/client/src/world/**/*.tsx` only: three.js objects are
   changed every frame by design.
 
@@ -44,6 +57,12 @@ The MVP is playable from start to finish: menu, room, lobby, round, results, pla
   item and machine can be reached from the spawn.
 - `e2e/round.spec.ts`: two browsers win a round with real keys and physics. `loss.spec.ts`: a loss and
   a reload during the round. `multiplayer.spec.ts`: rooms, chat, reconnection, kick, voice.
+  `radio.spec.ts`: talking, an empty battery and voice in the lobby, over a real LiveKit server.
+  `crash.spec.ts`: the crash screen.
+- `E2E_STACK=1` (2, 3, …) gives a run its own ports and database, so specs can run at the same time.
+  Two at once is comfortable. `E2E_SECOND=msedge` puts the second radio player in Edge.
+- `/dev/sound` (development only) plays every sound situation on a floor plan, and the radio down to
+  an empty battery, for checking alone with headphones.
 - In development, `window.__deadairGame` lets the browser tests aim the view. It is not in builds.
 
 ## Remaining
@@ -51,9 +70,10 @@ The MVP is playable from start to finish: menu, room, lobby, round, results, pla
 - Play with 4 to 8 people and tune the round length, water speed and incidents.
 - Measure frame rates on a weak laptop and with many players. On an RTX 4060 at 1080p an empty
   facility runs at 200 fps (the screen's limit) on Low and Medium, and at 166 fps on High.
-- Listen to the whole sound mix with headphones. It has only been checked in code.
+- Listen to the whole sound mix with headphones. It has only been measured, in Chrome and Firefox.
+- Try live voice in Firefox with two people. The Firefox that comes with Playwright can't open voice
+  connections on the development machine, so only Chrome and Edge are tested.
 - Have the Albanian game texts reviewed by a native speaker.
 - The session cookie and the Redis prefix still use the old `kos` name. Renaming the cookie signs
   everyone out, so do it before launch.
 - The profile column for the old OJRO currency is unused and hidden.
-- Later, not in the MVP: radios, intercom, more maps.
