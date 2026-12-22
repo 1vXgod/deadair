@@ -1,0 +1,50 @@
+{
+  "name": "@deadair/db",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Drizzle ORM schema, migrations and typed PostgreSQL client for DEAD AIR",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@deadair/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@deadair/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "drizzle"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "generate": "tsx --conditions=@deadair/source ./node_modules/drizzle-kit/bin.cjs generate",
+    "migrate": "tsx --conditions=@deadair/source src/cli/migrate.ts",
+    "seed": "tsx --conditions=@deadair/source src/cli/seed.ts",
+    "studio": "tsx --conditions=@deadair/source ./node_modules/drizzle-kit/bin.cjs studio",
+    "services:local": "tsx --conditions=@deadair/source src/cli/local-services.ts"
+  },
+  "dependencies": {
+    "@deadair/shared": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:"
+  },
+  "devDependencies": {
+    "@node-rs/argon2": "2.2.2",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "drizzle-kit": "0.31.11",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "optionalDependencies": {
+    "embedded-postgres": "16.16.0-beta.19"
+  }
+}

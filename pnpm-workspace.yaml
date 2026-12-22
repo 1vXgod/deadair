@@ -1,0 +1,25 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependencies allowed to run install scripts (pnpm blocks all others).
+allowBuilds:
+  '@embedded-postgres/darwin-arm64': true
+  '@embedded-postgres/darwin-x64': true
+  '@embedded-postgres/linux-arm64': true
+  '@embedded-postgres/linux-x64': true
+  '@embedded-postgres/windows-x64': true
+  argon2: true
+  esbuild: true
+  msgpackr-extract: true
+
+# Shared dependency versions, referenced from package.json files as "catalog:".
+catalog:
+  '@types/node': 22.20.7
+  drizzle-orm: 0.45.4
+  pg: 8.23.1
+  '@types/pg': 8.23.1
+  tsx: 4.23.15
+  typescript: 6.0.3
+  vitest: 5.1.2
+  zod: 4.6.7

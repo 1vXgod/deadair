@@ -1,0 +1,84 @@
+import type { AuthUser, LoginInput, RegisterInput } from '@deadair/shared';
+import { create } from 'zustand';
+import { api, ApiError, onUnauthorized } from '../lib/api';
+import { useSettingsStore } from './settings';
+
+export type AuthStatus = 'idle' | 'loading' | 'authenticated' | 'anonymous' | 'error';
+
+interface AuthState {
+  status: AuthStatus;
+  user: AuthUser | null;
+  error: ApiError | null;
+  /** Resolves the current session on app start. */
+  bootstrap: () => Promise<void>;
+  login: (input: LoginInput) => Promise<AuthUser>;
+  register: (input: RegisterInput) => Promise<AuthUser>;
+  logout: () => Promise<void>;
+  /** Re-reads /auth/me (e.g. after verifying the email). */
+  refreshUser: () => Promise<void>;
+}
+
+function signedIn(user: AuthUser) {
+  useAuthStore.setState({ status: 'authenticated', user, error: null });
+  void useSettingsStore.getState().load();
+}
+
+export const useAuthStore = create<AuthState>()((set, get) => ({
+  status: 'idle',
+  user: null,
+  error: null,
+
+  bootstrap: async () => {
+    if (get().status === 'loading') return;
+    set({ status: 'loading', error: null });
+    try {
+      signedIn(await api.me());
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        set({ status: 'anonymous', user: null });
+      } else {
+        set({
+          status: 'error',
+          error:
+            error instanceof ApiError ? error : new ApiError(0, 'NETWORK_ERROR', String(error)),
+        });
+      }
+    }
+  },
+
+  login: async (input) => {
+    const user = await api.login(input);
+    signedIn(user);
+    return user;
+  },
+
+  register: async (input) => {
+    const user = await api.register(input);
+    signedIn(user);
+    return user;
+  },
+
+  logout: async () => {
+    await api.logout();
+    set({ status: 'anonymous', user: null, error: null });
+    useSettingsStore.getState().reset();
+  },
+
+  refreshUser: async () => {
+    try {
+      const user = await api.me();
+      set({ user, status: 'authenticated' });
+    } catch {
+      // A 401 is handled globally; other failures keep the current state.
+    }
+  },
+}));
+
+// Any request that finds the session gone (expired, revoked by a password reset)
+// signs the client out; protected routes then redirect to the login page.
+onUnauthorized(() => {
+  if (useAuthStore.getState().status === 'authenticated') {
+    useAuthStore.setState({ status: 'anonymous', user: null });
+    useSettingsStore.getState().reset();
+  }
+});

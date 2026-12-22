@@ -1,0 +1,58 @@
+# Local development services. Start with: docker compose up -d
+name: deadair
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: deadair
+      POSTGRES_PASSWORD: deadair
+      POSTGRES_DB: deadair
+    ports:
+      - '5532:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U deadair -d deadair']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Catches every email the server sends in development.
+  # SMTP on :1125, web UI and REST API on http://localhost:8125
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    ports:
+      - '1125:1025'
+      - '8125:8025'
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+
+  # Colyseus presence/driver and the auth rate limiter (REDIS_URL=redis://127.0.0.1:6379).
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Voice chat. Dev mode: API key "devkey", secret "secret", signalling on :7880,
+  # media over TCP :7881 and UDP :7882. --node-ip makes it advertise a local address.
+  livekit:
+    image: livekit/livekit-server:v1.14.0
+    restart: unless-stopped
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+    ports:
+      - '7880:7880'
+      - '7881:7881'
+      - '7882:7882/udp'
+
+volumes:
+  postgres-data:

@@ -1,0 +1,165 @@
+import { z } from 'zod';
+import {
+  INTERACTABLE_IDS,
+  SWITCH_COLORS,
+  type DoorId,
+  type Point3,
+  type SwitchColor,
+} from './layout.js';
+import { ROUND_SECONDS_MAX, ROUND_SECONDS_MIN } from './rules.js';
+
+// Enumerations travel as their index (uint8) in the synced room state.
+
+export const GAME_PHASES = ['lobby', 'playing', 'won', 'lost'] as const;
+export type GamePhase = (typeof GAME_PHASES)[number];
+
+export const FUSE_STATUSES = ['world', 'carried', 'installed'] as const;
+export type FuseStatus = (typeof FUSE_STATUSES)[number];
+
+export const GENERATOR_STATUSES = ['noFuse', 'ready', 'starting', 'running', 'tripped'] as const;
+export type GeneratorStatus = (typeof GENERATOR_STATUSES)[number];
+
+export const PUMP_STATUSES = ['noPower', 'standby', 'running'] as const;
+export type PumpStatus = (typeof PUMP_STATUSES)[number];
+
+export const EXIT_STATUSES = ['locked', 'ready', 'open'] as const;
+export type ExitStatus = (typeof EXIT_STATUSES)[number];
+
+export const DOOR_STATUSES = ['closed', 'open', 'locked'] as const;
+export type DoorStatus = (typeof DOOR_STATUSES)[number];
+
+export const LOSS_REASONS = ['none', 'time', 'flood'] as const;
+export type LossReason = (typeof LOSS_REASONS)[number];
+
+/** Everything about a round that every player may know. The switch sequence is not here. */
+export interface GameView {
+  phase: GamePhase;
+  round: number;
+  roundSeconds: number;
+  timeLeft: number;
+  /** 0 (dry) … 1 (lost to the flood). */
+  water: number;
+  fuse: FuseStatus;
+  /** Session id of the carrier, or ''. */
+  fuseHolder: string;
+  fusePosition: Point3;
+  documentSpot: number;
+  generator: GeneratorStatus;
+  /** Switches pressed so far in the current attempt. */
+  generatorProgress: number;
+  pump: PumpStatus;
+  valveEngaged: boolean;
+  panelEngaged: boolean;
+  exit: ExitStatus;
+  doors: Record<DoorId, DoorStatus>;
+  lossReason: LossReason;
+  /** Seconds the finished round lasted. */
+  duration: number;
+}
+
+export const OBJECTIVES = ['power', 'pumps', 'exit', 'evacuate'] as const;
+export type Objective = (typeof OBJECTIVES)[number];
+
+export function objectivesDone(
+  view: Pick<GameView, 'generator' | 'pump' | 'exit' | 'phase'>,
+): Record<Objective, boolean> {
+  return {
+    power: view.generator === 'running',
+    pumps: view.pump === 'running',
+    exit: view.exit === 'open',
+    evacuate: view.phase === 'won',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Client → server
+// ---------------------------------------------------------------------------
+
+export const interactMessageSchema = z.strictObject({ target: z.enum(INTERACTABLE_IDS) });
+export const emptyMessageSchema = z.strictObject({});
+export const roundSettingsMessageSchema = z.strictObject({
+  roundSeconds: z.int().min(ROUND_SECONDS_MIN).max(ROUND_SECONDS_MAX),
+});
+export const flashlightMessageSchema = z.strictObject({ on: z.boolean() });
+
+// ---------------------------------------------------------------------------
+// Server → client
+// ---------------------------------------------------------------------------
+
+/** Private feedback for the player who tried something. */
+export const NOTICES = [
+  'fuse.taken',
+  'fuse.pickedUp',
+  'generator.needsFuse',
+  'generator.hasFuse',
+  'generator.notCarrying',
+  'generator.busy',
+  'generator.locked',
+  'pump.noPower',
+  'pump.needPartner',
+  'pump.running',
+  'exit.systemsOffline',
+  'exit.open',
+  'door.locked',
+] as const;
+export type Notice = (typeof NOTICES)[number];
+
+/** Public-address lines, heard and read by everyone. */
+export const ANNOUNCEMENTS = [
+  'round.start',
+  'generator.tripped',
+  'generator.starting',
+  'power.restored',
+  'pumps.restored',
+  'exit.unlocked',
+  'time.120',
+  'time.60',
+  'time.30',
+  'flood.50',
+  'flood.75',
+  'flood.90',
+  'incident.tremor',
+  'incident.blackout',
+  'incident.steam',
+  'incident.lockdown',
+  'round.won',
+  'round.lost.time',
+  'round.lost.flood',
+] as const;
+export type Announcement = (typeof ANNOUNCEMENTS)[number];
+
+export const INCIDENTS = ['tremor', 'blackout', 'steam', 'lockdown'] as const;
+export type Incident = (typeof INCIDENTS)[number];
+
+/** One-off things that happened in the world, for sound and animation. */
+export type WorldEffect =
+  | { kind: 'switch'; color: SwitchColor; by: string }
+  | { kind: 'valve'; by: string }
+  | { kind: 'panel'; by: string }
+  | { kind: 'fuse.pickup'; by: string }
+  | { kind: 'fuse.drop'; by: string }
+  | { kind: 'fuse.install'; by: string }
+  | { kind: 'incident'; incident: Incident; durationMs: number };
+
+export interface DocumentPayload {
+  sequence: SwitchColor[];
+}
+
+export const documentPayloadSchema = z.object({ sequence: z.array(z.enum(SWITCH_COLORS)) });
+
+export const GAME_MESSAGES = {
+  start: 'game.start',
+  toLobby: 'game.toLobby',
+  roundSettings: 'game.roundSettings',
+  interact: 'game.interact',
+  drop: 'game.drop',
+  flashlight: 'game.flashlight',
+} as const;
+
+export const GAME_EVENTS = {
+  notice: 'game.notice',
+  announce: 'game.announce',
+  effect: 'game.effect',
+  /** The switch sequence, sent only to a player standing at the document. */
+  document: 'game.document',
+} as const;

@@ -1,0 +1,99 @@
+import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+
+const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://localhost:8125';
+
+interface MailpitSearch {
+  messages: { ID: string }[];
+}
+
+/** Polls Mailpit for the newest message sent to `to` and returns its text body. */
+export async function waitForEmail(request: APIRequestContext, to: string): Promise<string> {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const search = await request.get(`${MAILPIT_URL}/api/v1/search`, {
+      params: { query: `to:"${to}"` },
+    });
+    expect(search.ok()).toBe(true);
+    const { messages } = (await search.json()) as MailpitSearch;
+    const first = messages[0];
+    if (first) {
+      const message = await request.get(`${MAILPIT_URL}/api/v1/message/${first.ID}`);
+      expect(message.ok()).toBe(true);
+      return ((await message.json()) as { Text: string }).Text;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`No email for ${to} arrived in Mailpit`);
+}
+
+/** Registers a new account through the UI and verifies it with the emailed link. */
+export async function registerVerified(
+  browser: Browser,
+  request: APIRequestContext,
+  prefix: string,
+): Promise<{ page: Page; username: string }> {
+  const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+  const username = `${prefix}_${suffix}`.slice(0, 20);
+  const email = `${username}@example.com`;
+  const context = await browser.newContext({
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5273',
+    viewport: { width: 1280, height: 720 },
+    permissions: ['microphone'],
+  });
+  const page = await context.newPage();
+  await page.goto('/register');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByRole('textbox', { name: 'Username', exact: true }).fill(username);
+  await page.getByLabel('Password', { exact: true }).fill('a long e2e passphrase');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText(`We sent a link to ${email}`)).toBeVisible({ timeout: 45_000 });
+  const text = await waitForEmail(request, email);
+  const link = /https?:\/\/\S+\/verify-email\?token=[A-Za-z0-9_-]+/.exec(text)?.[0];
+  expect(link, 'verification link in the email').toBeTruthy();
+  await page.goto(link!);
+  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible();
+  // Several 3D pages share one machine: use the light graphics preset.
+  const origin = new URL(page.url()).origin;
+  const settings = await page.request.patch(`${origin}/api/settings`, {
+    data: { graphicsQuality: 'low' },
+    headers: { Origin: origin },
+  });
+  expect(settings.ok()).toBe(true);
+  // Reload the session so the client sees the verified flag.
+  await page.goto('/');
+  await expect(page.getByTestId('play-button')).toBeVisible();
+  await expect(page.getByText('Please verify your email.')).toHaveCount(0);
+  return { page, username };
+}
+
+/** Waits until the world is rendered and connected to its room. */
+export async function waitForRoom(page: Page) {
+  const world = page.getByTestId('world');
+  await expect(world).toHaveAttribute('data-ready', 'true', { timeout: 90_000 });
+  await expect(world).toHaveAttribute('data-net', 'connected', { timeout: 20_000 });
+}
+
+export async function enterPlay(page: Page) {
+  await page.getByTestId('click-to-play').click();
+  await expect(page.getByTestId('world')).toHaveAttribute('data-mode', 'playing');
+}
+
+/** The host starts the round (which captures the mouse); the others click once to deploy. */
+export async function startRound(host: Page, ...others: Page[]) {
+  await host.getByTestId('start-game').click();
+  for (const page of [host, ...others]) {
+    const world = page.getByTestId('world');
+    await expect(world).toHaveAttribute('data-phase', 'playing');
+    if ((await world.getAttribute('data-mode')) !== 'playing') await enterPlay(page);
+  }
+}
+
+export function remotePositions(page: Page) {
+  return page.evaluate(() =>
+    (
+      window as unknown as {
+        __deadairNet: { remotePositions(): ({ x: number; y: number; z: number } | null)[] };
+      }
+    ).__deadairNet.remotePositions(),
+  );
+}
