@@ -10,8 +10,8 @@ milestone is committed and pushed. Balance values live in one file:
 | 1b  | Limited sprint, straight after milestone 1                                                 | Done                               |
 | 1c  | Fixes: real breathing, flashlight with its own battery                                     | Done                               |
 | 2a  | Two floors, one staircase, sector names and signs                                          | Done                               |
-| 2b  | Teamwork test: three split tasks, puzzles, one computer, one injured worker, practice mode | Next, once the owner has tested 2a |
-| 2c  | Real darkness without power, and a new look for the whole interface                        | Straight after 2b                  |
+| 2b  | Teamwork test: three split tasks, puzzles, one computer, one injured worker, practice mode | Done                               |
+| 2c  | Real darkness without power, a locked view while charging, and a new interface             | Next, once the owner has tested 2b |
 | 3   | Infected workers, health, searching, hiding, tools, all injured workers                    | Planned                            |
 | 4   | The full map: six sectors on two floors and a basement                                     | Planned                            |
 | 5   | Levels: one facility that gets worse                                                       | Planned                            |
@@ -27,8 +27,8 @@ The owner has approved the sector plan, 5 split tasks and 3 puzzles for mileston
   players at the same moment. If deaths or disconnects leave only one player, these two switch to a slower
   version for one, such as a lever that stays locked for 30 to 40 seconds. So a level can always be
   completed, even by one survivor.
-- Learning alone happens in a separate practice mode, testing alone in a development mode with bots. Both
-  come with milestone 2b; until then rounds still start with fewer than 3 players.
+- Learning alone happens in a separate practice mode, testing alone in a development mode with bots. A round
+  itself needs 3 players.
 - **Colours never stand alone.** In every puzzle each colour also has a symbol or a label, for colour-blind
   players and dark rooms.
 - **Names:** every sector has a letter and a colour of its own: A Control, B Power, C Water, D Medical,
@@ -61,6 +61,7 @@ voice through the air. In the lobby and on the results screen voice and chat are
 
 - The player has to stand there, about 20 seconds for a full radio, one player and one device at a time
   (see the flashlight in 1c). A station makes noise and needs power in its sector.
+- From 2c on a player who charges can't look behind, and from milestone 3 on enemies come to the noise.
 - They are in different sectors, far apart, at other places every round.
 - Level 1 has 3, levels 2 and 3 have 2, level 4 has 1, level 5 has none.
 
@@ -196,9 +197,9 @@ First version in milestone 2: **one working computer with one hidden clue and on
 One worker who can answer two questions: a clue for a task, and a shortcut. He calls for help, so players
 can find him. Everything else about injured workers follows in milestone 3, where the rules are.
 
-## 2c Darkness and a new interface
+## 2c Darkness, charging and a new interface
 
-Both come after part 2b and before milestone 3.
+All three come after part 2b and before milestone 3.
 
 ### Darkness
 
@@ -214,6 +215,18 @@ Both come after part 2b and before milestone 3.
 - The flashlight's battery lasts 5 minutes, because it is essential now. Its fix for brightness up close stays.
 - Screen brightness settings must not make the dark visible, so black has to be real black. Check that.
 - Show the owner screenshots of the same room with power, without power, and with the flashlight.
+
+### Charging means not looking behind you
+
+- While charging, the player faces the station with both hands on it and can look only about 30 degrees to each
+  side, never behind.
+- Pressing a key or moving lets go at any moment. The player is free in under half a second and keeps the charge
+  so far.
+- The station's light is the only light: the flashlight is off while charging. The radio being charged can't
+  be used.
+- The station hums, and gets louder the longer somebody charges. Footsteps and breathing behind the player must
+  still be heard clearly, in 3D.
+- It then starts with E, no longer by standing there, so nobody is caught by walking past.
 
 ### New interface
 
@@ -253,6 +266,21 @@ Both come after part 2b and before milestone 3.
 
 This is the base list. Runner, armoured, mimic and the boss are harder variants on later levels. They get
 harder mainly through new behaviour and combinations of tasks, with only a little more health.
+
+### Enemies hear the charging stations
+
+The locked view comes earlier, with 2c.
+
+- Charging is a noise that enemies walk towards. The first 5 seconds reach only rooms nearby. After 15 seconds
+  it is the whole sector and the next one.
+- Every station remembers how much it has been used in the level. Each use makes it attract enemies faster and
+  from further away. This drops slowly once nobody has used it for 2 minutes.
+- The danger shows on the station itself: a warning lamp goes from green to amber to red. Each colour also
+  blinks in its own rhythm, because colours never stand alone.
+- Enemies must really walk there from where they are. None ever appears behind a player.
+- They don't always come from behind and don't arrive every time, so players can't predict it.
+- A noise lure in another room can pull them away.
+- The hum gets slightly quieter when an enemy is close, so players can hear it coming.
 
 ### Players against them
 
