@@ -14,12 +14,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    ...(env.VITE_CACHE_DIR ? { cacheDir: env.VITE_CACHE_DIR } : {}),
     resolve: {
       // Use the TypeScript source of workspace packages (see "@deadair/source" exports).
       conditions: ['@deadair/source', ...defaultClientConditions],
     },
     server: {
-      port: 5273,
+      port: Number(env.CLIENT_PORT) || 5273,
       strictPort: true,
       // Compile the 3D world (three.js, Rapier) at startup, not on the first visit.
       warmup: { clientFiles: ['./src/world/WorldPage.tsx'] },

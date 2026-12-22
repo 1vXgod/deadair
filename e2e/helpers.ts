@@ -1,6 +1,5 @@
 import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-
-const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://localhost:8125';
+import { CLIENT_URL, MAILPIT_URL } from './stack.js';
 
 interface MailpitSearch {
   messages: { ID: string }[];
@@ -36,7 +35,7 @@ export async function registerVerified(
   const username = `${prefix}_${suffix}`.slice(0, 20);
   const email = `${username}@example.com`;
   const context = await browser.newContext({
-    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5273',
+    baseURL: CLIENT_URL,
     viewport: { width: 1280, height: 720 },
     permissions: ['microphone'],
   });

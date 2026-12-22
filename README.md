@@ -37,8 +37,9 @@ pnpm test:e2e             # real browsers playing complete rounds
 ```
 
 The browser tests need the local services. `E2E_GPU=1 E2E_CHANNEL=chrome` runs them in Chrome on the
-graphics card, which is much faster than the software rendering used by default. They add accounts
-ending in `@example.com` to the local database.
+graphics card, which is much faster than the software rendering used by default. They start their own
+server and client on ports 3102 and 5274 with a separate database, `deadair_e2e`, which is wiped at
+the start of every run. Your accounts and a running game are not touched.
 
 ## Deploy
 

@@ -36,6 +36,8 @@ The MVP is playable from start to finish: menu, room, lobby, round, results, pla
 
 ## Tests
 
+- Browser tests start their own server and client with the database `deadair_e2e`, wiped every run
+  (`e2e/stack.ts`). They never use the database you play on. Sound is muted.
 - `apps/server/test/round.test.ts`: rules, races, disconnects. `game-round.test.ts`: bots over the
   real network layer.
 - `apps/client/src/world/facility/reachable.test.ts`: walks the real colliders and checks that every

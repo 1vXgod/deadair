@@ -1,14 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './e2e/chromium-args.js';
+import { API_URL, CLIENT_ENV, CLIENT_URL, SERVER_ENV } from './e2e/stack.js';
 
 /**
- * End-to-end tests run against the real stack: PostgreSQL and Mailpit must already be
- * running (`docker compose up -d` or `pnpm services:local`) and migrated. The API and
- * the Vite client are started here unless they are already running.
+ * End-to-end tests run against the real stack: PostgreSQL, Mailpit and LiveKit must already
+ * be running (`docker compose up -d` or `pnpm services:local`). The API and the client are
+ * started here on their own ports with their own database, which every run starts empty.
  */
-const CLIENT_URL = process.env.E2E_BASE_URL ?? 'http://localhost:5273';
-const API_HEALTH_URL = process.env.E2E_API_HEALTH_URL ?? 'http://127.0.0.1:3101/health';
-
 export default defineConfig({
   testDir: './e2e',
   timeout: 90_000,
@@ -35,19 +33,21 @@ export default defineConfig({
       },
     },
   ],
+  globalTeardown: './e2e/global-teardown.ts',
   webServer: [
     {
-      command: 'pnpm --filter @deadair/server dev',
-      // Each run registers several accounts; Redis-backed limits persist across restarts.
-      env: { RATE_LIMIT_MULTIPLIER: '50' },
-      url: API_HEALTH_URL,
-      reuseExistingServer: true,
+      command:
+        'pnpm --filter @deadair/db e2e:reset && pnpm --filter @deadair/server exec tsx --conditions=@deadair/source src/index.ts',
+      env: SERVER_ENV,
+      url: `${API_URL}/health`,
+      reuseExistingServer: false,
       timeout: 60_000,
     },
     {
       command: 'pnpm --filter @deadair/client dev',
+      env: CLIENT_ENV,
       url: CLIENT_URL,
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: 60_000,
     },
   ],

@@ -13,6 +13,8 @@ const RENDERING = process.env.E2E_GPU
  */
 export const CHROMIUM_ARGS = [
   ...RENDERING,
+  // Sound still runs, so tests can measure it, but nobody has to listen to it.
+  '--mute-audio',
   '--use-fake-ui-for-media-stream',
   '--use-fake-device-for-media-stream',
 ];
