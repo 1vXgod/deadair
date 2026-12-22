@@ -4,17 +4,18 @@ What gets built next, in order. Work stops after every milestone so it can be pl
 milestone is committed and pushed. Balance values live in one file:
 `packages/shared/src/game/balance.ts`.
 
-| #   | Milestone                                                                                | State   |
-| --- | ---------------------------------------------------------------------------------------- | ------- |
-| 1   | Radio as the only way to talk, 3D sound                                                  | Done    |
-| 1b  | Limited sprint, straight after milestone 1                                               | Done    |
-| 2   | Teamwork test: two sectors, three split tasks, puzzles, one computer, one injured worker | Planned |
-| 3   | Infected workers, tools, downed players, the other injured workers                       | Planned |
-| 4   | The full map: six sectors                                                                | Planned |
-| 5   | Levels: one facility that gets worse                                                     | Planned |
+| #   | Milestone                                                                                               | State   |
+| --- | ------------------------------------------------------------------------------------------------------- | ------- |
+| 1   | Radio as the only way to talk, 3D sound                                                                 | Done    |
+| 1b  | Limited sprint, straight after milestone 1                                                              | Done    |
+| 1c  | Fixes: real breathing, flashlight with its own battery                                                  | Done    |
+| 2   | Teamwork test: two sectors, one staircase, three split tasks, puzzles, one computer, one injured worker | Planned |
+| 3   | Infected workers, tools, downed players, all injured workers                                            | Planned |
+| 4   | The full map: six sectors on two floors and a basement                                                  | Planned |
+| 5   | Levels: one facility that gets worse                                                                    | Planned |
 
-**Before milestone 2 starts, the owner sees and approves:** the sector plan, 5 example split tasks
-and 3 example puzzles with full solutions.
+**Before milestone 2 starts, the owner approves** the sector plan, 5 example split tasks and 3 example
+puzzles with full solutions: [MILESTONE-2.md](MILESTONE-2.md).
 
 ## Rules for every milestone
 
@@ -27,9 +28,12 @@ and 3 example puzzles with full solutions.
 - **Every task is possible without the radio** by walking to the clue. That is only slower and more
   dangerous.
 - **Losing** sends the team back to level 1, with everything different.
-- **Controls:** R is the radio during a round. V talks in the lobby and on the results screen.
+- **Controls:** R is the radio during a round, F the flashlight. V talks in the lobby and on the results
+  screen.
 - Every level has its own clock.
 - Test with several players. Automated tests run muted and on their own database.
+- **Separate data:** map layout, sectors, tasks, enemies and puzzles are kept as data, apart from each
+  other and from the game's code (see Later: more maps).
 
 ## 1 Radio and sound
 
@@ -46,8 +50,8 @@ voice through the air. In the lobby and on the results screen voice and chat are
 
 **Charging stations** are the only way to recharge.
 
-- The player has to stand there, about 20 seconds for a full charge, one player at a time. A station
-  makes noise and needs power in its sector.
+- The player has to stand there, about 20 seconds for a full radio, one player and one device at a time
+  (see the flashlight in 1c). A station makes noise and needs power in its sector.
 - They are in different sectors, far apart, at other places every round.
 - Level 1 has 3, levels 2 and 3 have 2, level 4 has 1, level 5 has none.
 
@@ -91,9 +95,39 @@ A small change, done straight after milestone 1.
 | Full map, longest way to the lift  | 230 m  | 49 s            | 53 s                       | 58 s         |
 
 So the lift keeps its 60 seconds, plus 15 seconds with open doors for detours and shut doors. The two
-lengths for the full map are upper limits for milestone 4; a test checks them against the speeds.
+lengths for the full map are upper limits for milestone 4; a test checks them against the speeds. The
+sector plan stays below them, with 326 m and 229 m, stairs included ([MILESTONE-2.md](MILESTONE-2.md)).
+
+## 1c Breathing and flashlight
+
+**Breathing** is recorded from real people, never made by the computer. Only CC0 or commercially licensed
+recordings, all listed in [CREDITS.md](../CREDITS.md).
+
+- Several separate inhales and exhales, never the same one twice in a row, with small changes in pitch,
+  volume and timing.
+- It builds up while sprinting, is heaviest when exhausted, and calms down over several seconds. Quiet
+  enough that the radio stays clear. Other players hear it in 3D.
+
+**Flashlight**
+
+- Off by default, and never switched on automatically. F switches it, with a click. The first time a
+  sector loses power, the hint "F Flashlight" shows for a moment.
+- A battery of its own, about 3 minutes of light, used only while it is on, small on the screen. It
+  flickers near the end. The server counts it.
+- It never recharges by itself. It uses the same charging stations as the radio, one device at a time, so
+  players choose between light and talking.
+- Sectors without light keep a very dim emergency light: scary with an empty battery, but playable.
+- Close to a surface it dims smoothly and never gets brighter than white paper can take, so notes and
+  labels can be read from half a metre. Other players see the beam.
 
 ## 2 Teamwork test
+
+The details, with the map, the tasks and the puzzles, are in [MILESTONE-2.md](MILESTONE-2.md).
+
+### One staircase
+
+Two floors are joined by one staircase, to test movement, sound and connection quality early. The rules
+are under Stairs and floors in milestone 4.
 
 ### Split tasks
 
@@ -146,10 +180,10 @@ First version in milestone 2: **one working computer with one hidden clue and on
   answer, and **the level can be finished even if every injured worker dies**, with the time that
   costs taken off the clock.
 
-### Injured worker, first simple version
+### Injured worker, first version
 
-One worker with one condition: ask or save, and what it does to the clock. The rules are under
-milestone 3.
+One worker who can answer two questions: a clue for a task, and a shortcut. Everything else about injured
+workers follows in milestone 3, where the rules are.
 
 ## 3 Infected and injured workers
 
@@ -157,7 +191,8 @@ milestone 3.
 
 - Original designs: infected facility workers. The server runs their thinking, health and damage.
   They find real paths around walls and doors.
-- States: wander, investigate, chase, attack, stunned, dead.
+- States: wander, investigate, chase, attack, stunned, dead. They start in other places every round.
+- They use stairs. The heavy type is slow on them.
 - They hear running, tools, generators, charging stations, and radios at either end: whoever talks and
   whoever listens. Louder carries further.
 - They attack players, interrupt repairs, and damage or switch off systems. They can down and kill
@@ -173,7 +208,8 @@ milestone 3.
 | Labs    | Leaves toxic gas behind                       |
 | Control | Switches off lights and locks doors           |
 
-This is the base list. Runner, armoured, mimic and the boss are harder variants on later levels.
+This is the base list. Runner, armoured, mimic and the boss are harder variants on later levels. They get
+harder mainly through new behaviour and combinations of tasks, with only a little more health.
 
 ### Players against them
 
@@ -183,56 +219,81 @@ This is the base list. Runner, armoured, mimic and the boss are harder variants 
 - Dead players watch their living teammates until the round is over. They can't use the radio, ping
   or affect the game, and talk only to other spectators.
 
+### Handgun and workbenches (rules still open)
+
+The owner wants a handgun that players craft at workbenches. The rules have not been decided. A proposal
+that fits the rest (scarce ammunition, noise attracts enemies):
+
+- A workbench in Power (workshop) and in Storage (tool cage). Building takes 20 seconds, is loud and
+  needs power in the sector.
+- Three parts, lying in three different sectors, in other places every round. One handgun per level.
+- It comes with 6 shots, and a few more can be found. A shot stuns a basic infected, three put it down.
+  Every shot is heard across the whole sector.
+- The server knows the parts, the shots and the hits.
+
 ### Injured workers
 
-- 1 to 3 per level in random places. Players find them by calls for help, knocking, blood trails or
-  weak radio signals.
-- Each has a visible condition. His life timer starts only when a player first comes near him, so
-  workers nobody found never cost time.
-
-**Ask or save.** The team can't have both.
-
-- **Save:** he needs medicine, which is always somewhere in the same sector, about 20 to 30 seconds
-  away. Someone brings it to him, or one player carries him there while another protects them. The
-  carrier is slow and cannot use tools. Saving him adds 15 seconds to the level clock, but he gives
-  no information.
-- **Ask:** he tells something about his sector: part of a code, where a clue is, a shortcut, or the
-  weakness of an infected. It costs his life: once he has been asked anything, he can't be saved.
-- If he dies for any reason, the level clock loses 30 seconds. This never takes it below 60 seconds.
-- "+15" or "-30" shows on every player's clock with a clear sound, so the whole team knows.
-
-**He may know nothing.**
-
-- About 1 in 4 knows nothing. Asked, he says something like "I don't know... I just got here..." and
-  dies immediately.
-- Observant players get hints before they ask: a visitor or new-employee badge, a uniform from another
-  sector, or confused mumbling. The hints are never certain.
-- He never lies. The server decides who knows what when the round starts, not when he is asked, and
-  it always matches the real answers of that round.
-
-**Also**
-
-- If he dies, the level can still be completed, but the same information has to be found the slow way,
-  through more dangerous areas. A body that is left behind may come back as an infected.
-- Their calls attract enemies. On later levels some calls are a trap set by the mimic.
-- Dialogue is short and has subtitles in English and Albanian.
-- Still open: how many questions he can answer, and how fast asking kills him.
+- 1 to 3 per level in random places. His life timer, about 90 seconds, starts when a player first comes
+  near. Workers nobody found never cost time.
+- **Ask or save, never both.** Once he has been asked anything, he can't be saved.
+- **Save:** the medicine is in the same sector, 20 to 30 seconds away. Saving him adds 15 seconds to the
+  level clock, but gives no information.
+- **Ask** about the task, weapons, enemies, or another way. Each question costs 20 to 25 seconds of his
+  life, so 2 or 3 answers at most. If a question kills him, the answer is cut short but still useful.
+- **About 1 in 4 knows nothing.** He says so and dies immediately. There are uncertain hints before anyone
+  asks: a visitor badge, the wrong uniform, or confused mumbling.
+- What he knows depends on his job. He never lies, and his answers match the real places of the round.
+- If he dies for any reason, the clock loses 30 seconds, but it never drops below 60. "+15" or "-30" shows
+  to the whole team.
+- Only players near him hear him or see the subtitles (English and Albanian).
+- The server decides everything about him when the round starts. The level can be completed even if all of
+  them die.
 
 ## 4 The full map
 
 - One large facility with six sectors: Power, Water, Medical, Storage, Labs, Control. Each has its own
   look and landmark. Running across takes about 90 seconds, at most 400 m, and the lift is at most
   230 m from anywhere; shortcuts can be unlocked. No empty walking.
-- Signs, and a map that has to be found.
+- Connected rooms with loops, shortcuts, vents, locked areas and hiding places. Which doors are locked and
+  where things lie changes every round.
+- Signs, and a map that has to be found. The sector plan is in [MILESTONE-2.md](MILESTONE-2.md).
 - 60 fps on a normal laptop: instancing, culling, and loading only nearby areas.
+
+### Stairs and floors
+
+- 2 main floors, plus a small basement under Water. Not every sector needs both floors.
+- At least 3 staircases in different parts of the map, so nobody can be trapped by one blocked route. A
+  few ladders and vents are shortcuts.
+- Some rooms are open between the floors, with balconies or metal grates, so players can see or drop
+  items to someone below.
+- Going up uses a bit more stamina while sprinting. Carrying a person or a heavy item is slower on stairs.
+- Flooding fills the basement first, then rises. A blackout makes staircases very dark.
+- Sound works between floors: footsteps above are muffled, metal stairs are loud, and it is clear whether
+  a sound is above or below.
+- Movement on stairs is smooth: no bouncing camera, getting stuck or sliding. A simple ramp is used for
+  collision.
+- Falling from a high place hurts, but never puts a player outside the map.
+- Wall signs and the map show the floor, for example "B2 - Power, upper floor".
+- The lift is reachable from both floors.
 
 ## 5 Levels
 
 - The same facility in a worse state each time: new areas open, others flood or lose power, tasks get
   harder, new variants of the infected appear.
-- The ride in the lift between levels is a short, safe break to heal and choose one team upgrade.
+- The ride in the lift between levels is a short, safe break to heal, choose one team upgrade and
+  vote on the way ahead (see Level choices).
 - Later variants: runner, armoured, one that cuts the lights, a mimic that fakes intercom messages,
   and a final boss that needs teamwork.
+
+### Level choices
+
+- During the lift ride the players vote between 2 routes for the next level. They have 20 seconds. A
+  tie is decided at random.
+- Each route is a modifier on the same map, with one clear risk and one clear reward: flooded,
+  blackout, toxic gas, more infected, or short on time.
+- Voice is free during the ride, so the team can discuss it. The radio is not needed.
+- Level 5 is always the same final level: there is no vote before it.
+- The server checks that every route it offers can be completed.
 
 ### Evacuation lift
 
@@ -244,10 +305,9 @@ This is the base list. Runner, armoured, mimic and the boss are harder variants 
 - Only players who are fully inside go to the next level. Downed players can be carried in.
 - If nobody is inside when the doors close, it leaves empty and has to be called again, with another
   60-second wait.
+- The level clock stops once the lift is called. From then on only the times of the lift count.
 - The server decides the timer and who is inside. All times are set per level, so later levels can be
   shorter.
-- Still open: what happens when the level clock runs out while the lift is on its way. Unless the owner
-  decides otherwise, the clock stops when the lift is called and only the times of the lift count.
 
 ### Left behind
 
@@ -258,3 +318,9 @@ This is the base list. Runner, armoured, mimic and the boss are harder variants 
   completed, even by one survivor.
 - A player who disconnects while the doors are closing can reconnect only if their character was
   inside.
+
+## Later: more maps
+
+After the release, or once the first map has proven to be fun. **None are built now.** What counts until
+then: because map layout, sectors, tasks, enemies and puzzles are separate data, a new map can be added
+without rewriting the game.
