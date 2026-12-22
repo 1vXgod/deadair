@@ -249,8 +249,12 @@ describe('host permissions', () => {
     a.room.send('transferHost', { sessionId: c.room.sessionId });
     await waitFor(() => playerOf(b, c)?.isHost === true);
     expect(playerOf(b, a)?.isHost).toBe(false);
-    const [row] = await ctx.db.select().from(roomsTable).where(eq(roomsTable.id, room.id));
-    expect(row!.hostUserId).toBe(c.account.user.id);
+    // Saved a moment after everyone has heard of it.
+    const savedHost = async () => {
+      const [row] = await ctx.db.select().from(roomsTable).where(eq(roomsTable.id, room.id));
+      return row!.hostUserId;
+    };
+    await expect.poll(savedHost, { timeout: 5000 }).toBe(c.account.user.id);
 
     // C (host) leaves: A has been here longest.
     await c.room.leave();
