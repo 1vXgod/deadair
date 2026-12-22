@@ -11,6 +11,7 @@ milestone is committed and pushed. Balance values live in one file:
 | 1c  | Fixes: real breathing, flashlight with its own battery                                     | Done                               |
 | 2a  | Two floors, one staircase, sector names and signs                                          | Done                               |
 | 2b  | Teamwork test: three split tasks, puzzles, one computer, one injured worker, practice mode | Next, once the owner has tested 2a |
+| 2c  | Real darkness without power, and a new look for the whole interface                        | Straight after 2b                  |
 | 3   | Infected workers, health, searching, hiding, tools, all injured workers                    | Planned                            |
 | 4   | The full map: six sectors on two floors and a basement                                     | Planned                            |
 | 5   | Levels: one facility that gets worse                                                       | Planned                            |
@@ -125,7 +126,8 @@ recordings, all listed in [CREDITS.md](../CREDITS.md).
   flickers near the end. The server counts it.
 - It never recharges by itself. It uses the same charging stations as the radio, one device at a time, so
   players choose between light and talking.
-- Sectors without light keep a very dim emergency light: scary with an empty battery, but playable.
+- Sectors without light keep a very dim emergency light: scary with an empty battery, but playable. Milestone
+  2c takes this away and makes the battery last 5 minutes.
 - Close to a surface it dims smoothly and never gets brighter than white paper can take, so notes and
   labels can be read from half a metre. Other players see the beam.
 
@@ -193,6 +195,38 @@ First version in milestone 2: **one working computer with one hidden clue and on
 
 One worker who can answer two questions: a clue for a task, and a shortcut. He calls for help, so players
 can find him. Everything else about injured workers follows in milestone 3, where the rules are.
+
+## 2c Darkness and a new interface
+
+Both come after part 2b and before milestone 3.
+
+### Darkness
+
+- The map is too bright overall. Even with power there are fewer lights: pools of light with dark areas
+  between them, and some broken or flickering lamps.
+- **A sector without power is pitch dark.** No emergency lighting and no ambient light there. Without a
+  flashlight nobody sees walls, objects or enemies.
+- Only tiny lights stay visible, and they don't light up the room: a green dot on exits, a red LED on machines,
+  and light that comes from a sector that still has power.
+- **The power cut is a moment.** Lamps die one after another with a loud clunk, the machines wind down, then
+  silence. Power returns lamp by lamp.
+- At the start of a round some sectors are already dark.
+- The flashlight's battery lasts 5 minutes, because it is essential now. Its fix for brightness up close stays.
+- Screen brightness settings must not make the dark visible, so black has to be real black. Check that.
+- Show the owner screenshots of the same room with power, without power, and with the flashlight.
+
+### New interface
+
+- **First three styles, then one.** The owner gets three different styles as screenshots of the real game with
+  the HUD on top and chooses one. Only then is it built, everywhere: HUD, menus, lobby, settings, results.
+- **Style:** modern, minimal, cinematic. Thin clean lines, a lot of empty space, one good font, white with a
+  red accent, amber only for warnings. No thick borders, bevels, glossy icons, big boxes or bright blue buttons.
+- **One new icon set** as SVG, every line equally thick: radio, flashlight, health, stamina, medkit, drink,
+  map, gun.
+- **Almost empty when nothing happens.** Each element fades in when it changes and out again after a few
+  seconds. Low battery and low health stay visible.
+- **In the world where possible:** the player holds a real radio with a battery light, and a real flashlight.
+- Smooth, short animations. Readable at 1080p and 1440p, with a setting for the size of the HUD.
 
 ## 3 Infected and injured workers
 
