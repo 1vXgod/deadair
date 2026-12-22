@@ -20,7 +20,7 @@ import { PostFX } from './effects/PostFX';
 import { loadDisplayFont } from './facility/decals';
 import { Facility } from './facility/Facility';
 import { useGameStore } from './game-store';
-import { useTargetStore, useTorchStore } from './hand-stores';
+import { useTargetStore } from './hand-stores';
 import { CarriedFuse, Interactor, RaisedRadio, Torches } from './Hands';
 import { DocumentOverlay } from './hud/DocumentOverlay';
 import { Captions, GameHud } from './hud/GameHud';
@@ -31,6 +31,7 @@ import { RoomLobby } from './hud/RoomLobby';
 import { RoomStatusOverlay } from './hud/RoomStatusOverlay';
 import { usePressedKeys, webglSupport } from './input';
 import { roomConnection, useRoomStore } from './net/room-store';
+import { resetTorch, useTorchStore } from './net/torch-store';
 import { voice } from './net/voice';
 import { Player } from './Player';
 import { createPlayerSnapshot } from './player-state';
@@ -208,7 +209,7 @@ function Round({ code }: { code: string }) {
     setMode(phase !== 'playing' ? 'ui' : document.pointerLockElement ? 'playing' : 'intro');
   }
   useEffect(() => {
-    if (phase === 'playing') useTorchStore.setState({ on: false });
+    if (phase === 'playing') resetTorch();
     else if (document.pointerLockElement) {
       releasing.current = true;
       document.exitPointerLock();
@@ -225,6 +226,7 @@ function Round({ code }: { code: string }) {
       view: () => useGameStore.getState().view,
       document: () => useGameStore.getState().document,
       stamina: () => ({ ...myStamina }),
+      flashlight: () => useTorchStore.getState(),
       target: () => useTargetStore.getState().target?.id ?? null,
       setRoundSeconds: (seconds: number) => roomConnection.setRoundSeconds(seconds),
     };
@@ -347,11 +349,11 @@ function Round({ code }: { code: string }) {
             </>
           )}
           <NetworkSync snapshot={snapshot} />
-          <RemotePlayers />
+          <RemotePlayers motionReduced={settings.motionReduced} />
           <Interactor active={active} snapshot={snapshot} />
           <CarriedFuse />
           <RaisedRadio />
-          <Torches remote={preset.bloom} />
+          <Torches mates={preset.mateTorches} calm={settings.motionReduced} />
           <FacilitySound />
           <AdaptiveResolution range={preset.dpr} />
           {preset.bloom && <PostFX preset={preset} />}

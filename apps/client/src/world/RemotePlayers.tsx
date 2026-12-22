@@ -8,24 +8,19 @@ import {
 } from '@deadair/shared';
 import { Billboard, Text } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useRef, type RefObject } from 'react';
-import {
-  AdditiveBlending,
-  BufferAttribute,
-  ConeGeometry,
-  DoubleSide,
-  MathUtils,
-  Vector3,
-  type Group,
-} from 'three';
-import { Breathing } from './audio/breath';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { MathUtils, Vector3, type Group } from 'three';
+import { Breathing, breathVoice } from './audio/breath';
 import { audio } from './audio/engine';
 import { STEP_VOLUME, stepSurface, STRIDE } from './audio/steps';
+import { glow } from './facility/beam';
 import { useGameStore } from './game-store';
 import { lerpAngle } from './net/interpolation';
-import { livePoses, liveBodies } from './net/live-poses';
-import { atStation, setRadio } from './net/radio-store';
+import { livePoses, liveBodies, type TorchPose } from './net/live-poses';
+import { useRadioStore } from './net/radio-store';
 import { roomConnection, useRoomStore, type PlayerView } from './net/room-store';
+import { atStation, setStation } from './net/station-store';
+import { useTorchStore } from './net/torch-store';
 import { requestTeleport, type PlayerSnapshot } from './player-state';
 import { helmetColor } from './helmet';
 import { myStamina } from './stamina';
@@ -51,11 +46,12 @@ export function NetworkSync({ snapshot }: { snapshot: RefObject<PlayerSnapshot> 
     elapsed.current %= SEND_INTERVAL;
     // Skip until the controller has produced a real position.
     if (s.center.lengthSq() === 0) return;
-    const { view } = useGameStore.getState();
-    const { sessionId } = roomConnection;
-    setRadio({
-      station: view.phase === 'playing' ? atStation(view, sessionId, s.center) : 'none',
-    });
+    setStation(
+      atStation(useGameStore.getState().view, roomConnection.sessionId, s.center, {
+        radio: useRadioStore.getState().battery,
+        flashlight: useTorchStore.getState().battery,
+      }),
+    );
     roomConnection.sendMove({
       x: s.center.x,
       y: s.center.y,
@@ -69,41 +65,44 @@ export function NetworkSync({ snapshot }: { snapshot: RefObject<PlayerSnapshot> 
 }
 
 const TAG_DISTANCE = 16;
-const beamGeometry = new ConeGeometry(0.62, 3.4, 20, 1, true)
-  .translate(0, -1.7, 0)
-  .rotateX(-Math.PI / 2);
-{
-  // Fades to black (nothing, when added) along the beam.
-  const at = beamGeometry.getAttribute('position');
-  const fade = new Float32Array(at.count * 3);
-  for (let i = 0; i < at.count; i++) fade.fill(at.getZ(i) < 0.1 ? 1 : 0, i * 3, i * 3 + 3);
-  beamGeometry.setAttribute('color', new BufferAttribute(fade, 3));
-}
 
-function RemotePlayer({ player }: { player: PlayerView }) {
+function RemotePlayer({ player, motionReduced }: { player: PlayerView; motionReduced: boolean }) {
   const group = useRef<Group>(null);
   const body = useRef<Group>(null);
   const tag = useRef<Group>(null);
   const facing = useRef<number | null>(null);
   const last = useRef(new Vector3());
   const stride = useRef(0);
-  const breathing = useRef(new Breathing());
+  const breathing = useRef(new Breathing(breathVoice(player.userId)));
   const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
   const carrying = useGameStore(
     (s) => s.view.fuse === 'carried' && s.view.fuseHolder === player.sessionId,
   );
   const onRadio = useGameStore((s) => s.view.radioSpeaker === player.sessionId);
   const torch = player.flashlight && player.connected;
-  useEffect(
-    () => () => {
+  const beam = useRef<TorchPose>({ glow: 0, position: new Vector3(), direction: new Vector3() });
+  const [seed] = useState(() => Math.random());
+  const wasLit = useRef(torch);
+  useEffect(() => {
+    if (wasLit.current === torch) return;
+    wasLit.current = torch;
+    // The button can be heard; a battery that runs out can't.
+    const at = livePoses.remote.get(player.userId);
+    const empty = !torch && liveBodies.get(player.userId)?.lightBattery === 0;
+    if (at && !empty && useGameStore.getState().view.phase === 'playing') audio.torchClick(at);
+  }, [torch, player.userId]);
+  useEffect(() => {
+    livePoses.torches.set(player.userId, beam.current);
+    const breath = breathing.current;
+    return () => {
       livePoses.remote.delete(player.userId);
       livePoses.torches.delete(player.userId);
       liveBodies.delete(player.userId);
-    },
-    [player.userId],
-  );
+      breath.stop();
+    };
+  }, [player.userId]);
 
-  useFrame(({ camera }, delta) => {
+  useFrame(({ camera, clock }, delta) => {
     const buffer = roomConnection.buffers.get(player.sessionId);
     const sample = buffer?.sample(performance.now());
     if (!sample || !group.current || !body.current) return;
@@ -132,9 +131,14 @@ function RemotePlayer({ player }: { player: PlayerView }) {
     }
 
     const vitals = liveBodies.get(player.userId);
-    if (vitals && player.connected && useGameStore.getState().view.phase === 'playing') {
-      breathing.current.update(delta, vitals.stamina, vitals.exhausted, sample);
-    }
+    const inRound = player.connected && useGameStore.getState().view.phase === 'playing';
+    breathing.current.update(
+      delta,
+      vitals && inRound
+        ? { level: vitals.stamina, exhausted: vitals.exhausted, running: state === 'run' }
+        : null,
+      sample,
+    );
 
     let tracked = livePoses.remote.get(player.userId);
     if (!tracked) {
@@ -143,15 +147,9 @@ function RemotePlayer({ player }: { player: PlayerView }) {
     }
     tracked.copy(group.current.position);
 
-    let light = livePoses.torches.get(player.userId);
-    if (!light) {
-      light = { on: false, position: new Vector3(), direction: new Vector3() };
-      livePoses.torches.set(player.userId, light);
-    }
-    light.on = torch;
-    light.direction.set(Math.sin(facing.current), -0.12, Math.cos(facing.current)).normalize();
-    light.position.copy(tracked).addScaledVector(light.direction, 0.4);
-    light.position.y += 0.3;
+    beam.current.glow = torch
+      ? glow((vitals?.lightBattery ?? 100) / 100, clock.elapsedTime, seed, motionReduced)
+      : 0;
 
     if (tag.current) {
       const distance = camera.position.distanceTo(tracked);
@@ -171,21 +169,10 @@ function RemotePlayer({ player }: { player: PlayerView }) {
             pose={pose}
             carrying={carrying}
             torch={torch}
+            beam={beam}
             radio={onRadio}
           />
         </group>
-        {torch && (
-          <mesh geometry={beamGeometry} position={[-0.29, 0.24, 0.45]} dispose={null}>
-            <meshBasicMaterial
-              color={[0.09, 0.085, 0.07]}
-              vertexColors
-              transparent
-              depthWrite={false}
-              blending={AdditiveBlending}
-              side={DoubleSide}
-            />
-          </mesh>
-        )}
       </group>
       <group ref={tag} position={[0, PLAYER_HALF_HEIGHT + PLAYER_RADIUS + 0.34, 0]}>
         <Billboard>
@@ -246,7 +233,7 @@ export function OwnWorker({ snapshot }: { snapshot: RefObject<PlayerSnapshot> })
 }
 
 /** Every other player in the room, drawn from the interpolation buffers. */
-export function RemotePlayers() {
+export function RemotePlayers({ motionReduced }: { motionReduced: boolean }) {
   const players = useRoomStore((s) => s.players);
   const me = useRoomStore((s) => s.sessionId);
   return (
@@ -254,7 +241,7 @@ export function RemotePlayers() {
       {players
         .filter((p) => p.sessionId !== me)
         .map((p) => (
-          <RemotePlayer key={p.sessionId} player={p} />
+          <RemotePlayer key={p.sessionId} player={p} motionReduced={motionReduced} />
         ))}
     </>
   );

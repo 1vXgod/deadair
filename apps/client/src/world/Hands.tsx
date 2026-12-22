@@ -1,16 +1,21 @@
-import { EYE_OFFSET, type InteractableId } from '@deadair/shared';
+import { EYE_OFFSET, FLASHLIGHT, type InteractableId } from '@deadair/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
-import { MathUtils, Object3D, SpotLight, Vector3, type Group } from 'three';
+import { MathUtils, Vector3, type Group } from 'three';
+import { audio } from './audio/engine';
+import { createBeam, glow } from './facility/beam';
 import { buildFuse } from './facility/fuse-model';
 import type { Kit } from './facility/kit';
 import { Model } from './facility/Model';
 import { buildHandset } from './facility/radio-models';
 import { useGameStore } from './game-store';
-import { useTargetStore, useTorchStore } from './hand-stores';
+import { useTargetStore } from './hand-stores';
+import { torchUsed } from './hud/torch-hint';
 import { findTarget, type Target } from './interaction';
 import { livePoses } from './net/live-poses';
 import { roomConnection, useRoomStore } from './net/room-store';
+import { useStationStore } from './net/station-store';
+import { pressTorch, useTorchStore } from './net/torch-store';
 import type { PlayerSnapshot } from './player-state';
 
 function buildGlove(kit: Kit) {
@@ -21,7 +26,7 @@ function buildGlove(kit: Kit) {
 const forward = new Vector3();
 const eye = new Vector3();
 
-/** Finds the thing to use, and handles E (use), G (put down) and F (torch). */
+/** Finds the thing to use, and handles E (use, or charge), G (put down) and F (flashlight). */
 export function Interactor({
   active,
   snapshot,
@@ -50,13 +55,15 @@ export function Interactor({
       if (event.repeat) return;
       if (event.code === 'KeyE') {
         const id: InteractableId | undefined = useTargetStore.getState().target?.id;
+        const { offer } = useStationStore.getState();
         if (id) roomConnection.interact(id);
+        else if (offer) roomConnection.charge(offer);
       } else if (event.code === 'KeyG') {
         roomConnection.dropFuse();
       } else if (event.code === 'KeyF') {
-        const on = !useTorchStore.getState().on;
-        useTorchStore.setState({ on });
-        roomConnection.setFlashlight(on);
+        audio.torchClick();
+        roomConnection.setFlashlight(pressTorch());
+        torchUsed();
       }
     };
     window.addEventListener('keydown', down);
@@ -132,41 +139,40 @@ export function RaisedRadio() {
   );
 }
 
-const TORCH_POOL = 2;
-
 /**
- * Real torch lights: ours plus the two nearest team mates'. They are always in the
- * scene (at zero brightness when off), so switching one on never recompiles shaders.
+ * The light of the flashlights: ours plus those of the nearest team mates (`mates` of them). They
+ * are always in the scene (at zero brightness when off), so switching one on never recompiles
+ * shaders.
  */
-export function Torches({ remote }: { remote: boolean }) {
+export function Torches({ mates, calm }: { mates: number; calm: boolean }) {
   const camera = useThree((s) => s.camera);
-  const lights = useMemo(() => {
-    const make = () => {
-      const light = new SpotLight('#fff1d8', 0, 24, 0.42, 0.55, 1.6);
-      const target = new Object3D();
-      light.target = target;
-      return { light, target };
-    };
-    return { own: make(), others: Array.from({ length: remote ? TORCH_POOL : 0 }, make) };
-  }, [remote]);
+  const lights = useMemo(
+    () => ({
+      own: createBeam(),
+      others: Array.from({ length: mates }, createBeam),
+    }),
+    [mates],
+  );
   useEffect(
     () => () => {
       for (const { light } of [lights.own, ...lights.others]) light.dispose();
     },
     [lights],
   );
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
     const { own, others } = lights;
     camera.getWorldDirection(forward);
-    own.light.position.copy(camera.position);
-    own.light.position.y -= 0.18;
+    // Held next to the head, so that the light lands where we look even on something close.
+    own.light.position.set(0.04, -0.07, 0).applyQuaternion(camera.quaternion).add(camera.position);
     // The beam trails the view a little, like a torch in the hand.
     const want = eye.copy(camera.position).addScaledVector(forward, 6);
     own.target.position.lerp(want, own.light.intensity > 0 ? 1 - Math.exp(-delta * 18) : 1);
-    own.light.intensity = useTorchStore.getState().on ? 95 : 0;
+    const { on, battery } = useTorchStore.getState();
+    const { brightness } = FLASHLIGHT;
+    own.light.intensity = on ? brightness * glow(battery / 100, clock.elapsedTime, 0, calm) : 0;
 
     const lit = [...livePoses.torches.values()]
-      .filter((t) => t.on)
+      .filter((t) => t.glow > 0)
       .sort(
         (a, b) =>
           a.position.distanceToSquared(camera.position) -
@@ -174,7 +180,7 @@ export function Torches({ remote }: { remote: boolean }) {
       );
     for (const [i, slot] of others.entries()) {
       const torch = lit[i];
-      slot.light.intensity = torch ? 80 : 0;
+      slot.light.intensity = brightness * (torch?.glow ?? 0);
       if (!torch) continue;
       slot.light.position.copy(torch.position);
       slot.target.position.copy(torch.position).addScaledVector(torch.direction, 6);

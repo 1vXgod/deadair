@@ -31,12 +31,18 @@ export type DoorStatus = (typeof DOOR_STATUSES)[number];
 export const LOSS_REASONS = ['none', 'time', 'flood'] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];
 
-/** A charging station for walkie-talkies. */
+/** What every player carries that runs on a battery. */
+export const DEVICES = ['radio', 'flashlight'] as const;
+export type Device = (typeof DEVICES)[number];
+
+/** A charging station: one device of one player at a time. */
 export interface Station {
   /** Index into STATION_SPOTS. */
   spot: number;
   /** Session id of whoever is charging there, or ''. */
   user: string;
+  /** Which of their devices is in it. */
+  device: Device;
 }
 
 /** Everything about a round that every player may know. The switch sequence is not here. */
@@ -95,6 +101,8 @@ export const roundSettingsMessageSchema = z.strictObject({
 export const flashlightMessageSchema = z.strictObject({ on: z.boolean() });
 /** The radio's talk key went down or up. */
 export const radioMessageSchema = z.strictObject({ on: z.boolean() });
+/** At a charging station: charge this device, not the other one. */
+export const chargeMessageSchema = z.strictObject({ device: z.enum(DEVICES) });
 
 // ---------------------------------------------------------------------------
 // Server → client
@@ -118,6 +126,8 @@ export const NOTICES = [
   'radio.busy',
   'radio.empty',
   'radio.recharged',
+  'flashlight.empty',
+  'flashlight.recharged',
 ] as const;
 export type Notice = (typeof NOTICES)[number];
 
@@ -172,6 +182,7 @@ export const GAME_MESSAGES = {
   drop: 'game.drop',
   flashlight: 'game.flashlight',
   radio: 'game.radio',
+  charge: 'game.charge',
 } as const;
 
 export const GAME_EVENTS = {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RADIO } from './balance.js';
 import { ROOMS, roomAt, STATION_SPOTS } from './layout.js';
 import { radioQuality, stationCount, stationNear } from './radio.js';
+import type { Station } from './state.js';
 
 describe('radio', () => {
   it('is clear until the last of the battery, then breaks up but never disappears', () => {
@@ -33,9 +34,9 @@ describe('charging stations', () => {
   });
 
   it('charge only whoever stands right in front of them', () => {
-    const stations = [
-      { spot: 0, user: '' },
-      { spot: 6, user: '' },
+    const stations: Station[] = [
+      { spot: 0, user: '', device: 'radio' },
+      { spot: 6, user: '', device: 'radio' },
     ];
     const s = STATION_SPOTS[6]!;
     const near = {

@@ -82,6 +82,7 @@ export class RadioReceiver {
     const now = context.currentTime;
     if (open !== this.open) {
       this.open = open;
+      this.graph.radioOpen = open;
       this.squelch(open ? 0.05 : 0.11, open ? 0.12 : 0.2);
     }
     glide(this.gate.gain, open ? 1 : 0, context, 0.012);
@@ -107,6 +108,7 @@ export class RadioReceiver {
   }
 
   dispose() {
+    this.graph.radioOpen = false;
     for (const source of this.sources) source.stop();
     for (const node of [this.input, this.gate, this.click]) node.disconnect();
   }

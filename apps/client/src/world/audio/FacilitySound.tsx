@@ -78,12 +78,16 @@ export function FacilitySound() {
       useGameStore.subscribe((state, previous) => {
         if (state.notice && state.notice !== previous.notice) {
           const { notice } = state.notice;
-          if (notice === 'radio.recharged') audio.radioCharged();
+          if (notice === 'radio.recharged' || notice === 'flashlight.recharged')
+            audio.radioCharged();
           else if (notice === 'radio.busy') audio.radioRefused();
           else if (notice === 'radio.empty') {
             // If it has only just run out, its own dying sound (below) is enough.
             if (!useRadioStore.getState().on) audio.radioRefused();
-          } else if (notice !== 'fuse.pickedUp') audio.denied();
+          } else if (notice !== 'fuse.pickedUp' && notice !== 'flashlight.empty') {
+            // (An empty flashlight only clicks.)
+            audio.denied();
+          }
         }
         if (state.announcement && state.announcement !== previous.announcement) {
           const { line } = state.announcement;
@@ -175,7 +179,7 @@ export function FacilitySound() {
       // A quiet hum on standby; loud, and climbing with the battery, while someone charges.
       if (!station) audio.setLoop(name, 0);
       else if (!station.user) audio.setLoop(name, 0.09, 0.8);
-      else audio.setLoop(name, 0.85, 1 + 0.7 * chargeOf(station.user), 0.25);
+      else audio.setLoop(name, 0.85, 1 + 0.7 * chargeOf(station.user, station.device), 0.25);
     }
     audio.setLoop('water', 0.25 + view.water * 0.8);
     audio.setLoop('steam', activeIncident('steam') ? 0.5 : 0.015, 1, 0.12);

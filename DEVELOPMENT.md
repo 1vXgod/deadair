@@ -25,27 +25,40 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
   machines. The client builds geometry from it and the server checks reach and doors against it.
 - **The switch sequence is secret.** It is sent only to the player holding the sheet and is never
   part of the synced state.
-- **Everything visible and audible is made in code**: textures, models and sound. There are no
-  third-party art or audio files. Announcements use the browser's speech voices, always with captions.
+- **Everything visible and audible is made in code**: textures, models and sound. The exceptions are
+  the breathing and the click of the flashlight: real CC0 recordings in
+  `apps/client/src/world/audio/recordings`, listed in [CREDITS.md](CREDITS.md). A file put into that
+  folder is picked up by its name. Announcements use the browser's speech voices, always with captions.
 - **A fixed number of real lights** moves to the nearest fixtures, which keeps the frame cost steady.
 - **Frame rate**: rounds run at the screen's refresh rate; menus, the lobby and results are capped
   near 60 fps, and the pause menu near 10. Browsers without a graphics card get the Low preset and a
   still menu picture.
 - **All balance numbers** are in `packages/shared/src/game/balance.ts`.
 - **Radio only during a round.** `TeamRadio` (`apps/server/src/game/radio.ts`) decides who is
-  talking, counts every battery and fills it at the charging stations. `VoiceGate`
+  talking and counts every battery. `VoiceGate`
   (`apps/server/src/voice/gate.ts`) passes that on to LiveKit as permissions: a radio at zero can
   neither publish nor subscribe, so a changed client gains nothing.
 - **Sound in the building** (`apps/client/src/world/audio`): `graph.ts` is the chain every sound goes
   through, `packages/shared/src/game/acoustics.ts` works out distance, walls, doors and water. Voices are played
   only through this chain. Every change glides, because jumps are heard as clicks.
+- **Flashlight.** `Flashlights` (`apps/server/src/game/flashlights.ts`) decides whether one shines and
+  counts its battery; the client only answers the key at once (`net/torch-store.ts`). By the laws of
+  physics a light burns out everything close to it, so `facility/beam.ts` gives flashlights their own
+  falloff, for every pixel: never brighter than `FLASHLIGHT.brightness`, which keeps white paper below the
+  bloom threshold. `facility/TorchBeam.tsx` is the beam others see; it sits in the worker's hand and
+  tells `Torches` where the light goes.
+- **Dark, but never black.** In a blackout only lamps with `backup` (`facility/fixtures.ts`) go on
+  glowing. A test makes sure that every room has one.
+- **Breathing** (`audio/breath.ts`) picks single breaths by how hard somebody breathes. `breathLog` keeps
+  what was played, for the tests.
 - **Stamina** has one set of rules (`packages/shared/src/game/stamina.ts`). The client steers its own
   bar every frame, so movement stays smooth. The server counts from the distance covered, never from
   what the client claims (`apps/server/src/realtime/movement.ts`), and is slightly more generous, so
   only a cheat is ever corrected. `apparentStamina` is what others hear as breathing, and what
   enemies will hear.
 - **Charging stations** are drawn from `STATION_SPOTS` in `layout.ts`, each in a different part of
-  the building.
+  the building. `ChargingStations` (`apps/server/src/game/stations.ts`) charges one device of one player at
+  a time: the emptier one first, unless the player chooses (E).
 - **Crash screen.** Errors inside React show `Crash.tsx`. If the app can't even start,
   `apps/client/public/crash.js` shows the message. It is a separate plain script so that a broken
   build can't break it too.
@@ -63,12 +76,16 @@ built next is in [docs/PLAN.md](docs/PLAN.md). The first version was built in th
 - `e2e/round.spec.ts`: two browsers win a round with real keys and physics. `loss.spec.ts`: a loss and
   a reload during the round. `multiplayer.spec.ts`: rooms, chat, reconnection, kick, voice.
   `radio.spec.ts`: talking, an empty battery and voice in the lobby, over a real LiveKit server.
-  `crash.spec.ts`: the crash screen. `sprint.spec.ts`: running empty, frame by frame.
+  `crash.spec.ts`: the crash screen. `sprint.spec.ts`: running empty, frame by frame, and the
+  breathing. `flashlight.spec.ts`: off at the start, the hint, the battery, and what a team mate sees.
 - `E2E_STACK=1` (2, 3, …) gives a run its own ports and database, so specs can run at the same time.
   Two at once is comfortable (about 6 minutes for everything). Take `test` from `e2e/helpers.ts`: it
-  closes the players' pages after each test, which would otherwise go on rendering. `E2E_SECOND=msedge` puts the second radio player in Edge.
-- `/dev/sound` (development only) plays every sound situation on a floor plan, and the radio down to
-  an empty battery, for checking alone with headphones.
+  closes the players' pages after each test, which would otherwise go on rendering.
+  `E2E_SECOND=msedge` puts the second player of the radio and flashlight tests in Edge.
+- `/dev/sound` (development only) plays every sound situation on a floor plan, breathing included, and
+  the radio down to an empty battery, for checking alone with headphones.
+- `/dev/scene?quality=low|medium|high` (development only) is the facility with a free camera.
+  `window.__scene` moves it, switches the flashlight, sets a blackout and puts a team mate somewhere.
 - In development, `window.__deadairGame` lets the browser tests aim the view. It is not in builds.
 
 ## Remaining

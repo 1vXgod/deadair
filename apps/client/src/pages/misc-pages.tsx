@@ -26,6 +26,15 @@ const LIBRARIES: [name: string, license: string][] = [
   ['Barlow, Barlow Condensed', 'SIL Open Font License 1.1'],
 ];
 
+/** Details in CREDITS.md. */
+const RECORDINGS: [title: string, author: string, url: string][] = [
+  ['Heavy Breathing', 'Under7dude', 'https://freesound.org/s/163383/'],
+  ['Male_Slow_Breathing_01', 'Artmasterrich', 'https://freesound.org/s/345459/'],
+  ['female deep breathing', 'Walter_Odington', 'https://freesound.org/s/18631/'],
+  ['Flashlight clicking', 'Marissrar', 'https://freesound.org/s/366897/'],
+  ['FSD50K', 'Fonseca, Favory, Pons, Font, Serra', 'https://zenodo.org/records/4060432'],
+];
+
 export function CreditsPage() {
   const t = useT();
   return (
@@ -33,6 +42,19 @@ export function CreditsPage() {
       <PageTitle title={t('credits.title')} />
       <div className="card panel credits" style={{ maxWidth: 640 }}>
         <p>{t('credits.assets')}</p>
+        <h2>{t('credits.recordings')}</h2>
+        <dl>
+          {RECORDINGS.map(([title, author, url]) => (
+            <div key={url}>
+              <dt>
+                <a href={url} target="_blank" rel="noreferrer">
+                  {t('credits.recordingBy', { title, author })}
+                </a>
+              </dt>
+              <dd>{title === 'FSD50K' ? 'CC BY 4.0' : 'CC0 1.0'}</dd>
+            </div>
+          ))}
+        </dl>
         <h2>{t('credits.libraries')}</h2>
         <dl>
           {LIBRARIES.map(([name, license]) => (

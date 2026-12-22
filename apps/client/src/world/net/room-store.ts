@@ -1,5 +1,6 @@
 import { Client, type Room } from '@colyseus/sdk';
 import {
+  DEVICES,
   DOOR_STATUSES,
   documentPayloadSchema,
   EXIT_STATUSES,
@@ -20,6 +21,7 @@ import {
   ROOM_MESSAGES,
   type Announcement,
   type ChatEntry,
+  type Device,
   type InteractableId,
   type Notice,
   type WorldEffect,
@@ -27,7 +29,6 @@ import {
   type MovementState,
   type RoomErrorCode,
   type RoomSummary,
-  type Station,
 } from '@deadair/shared';
 import { create } from 'zustand';
 import { api, isApiError, realtimeEndpoint, type ClientErrorCode } from '../../lib/api';
@@ -37,6 +38,7 @@ import { liveBodies } from './live-poses';
 import { parseNetSim, simulate, type NetSim } from './netsim';
 import { setMyStamina } from '../stamina';
 import { FULL_RADIO, setRadio } from './radio-store';
+import { resetTorch, torchFromServer } from './torch-store';
 
 /** Colyseus close code when automatic reconnection gave up. */
 const FAILED_TO_RECONNECT = 4003;
@@ -108,6 +110,8 @@ interface PlayerSchema extends Omit<PlayerView, 'sessionId'> {
   battery: number;
   radioOn: boolean;
   /** Percent. */
+  lightBattery: number;
+  /** Percent. */
   stamina: number;
   exhausted: boolean;
 }
@@ -134,7 +138,7 @@ interface GameSchema {
   doorControl: number;
   doorPump: number;
   radioSpeaker: string;
-  stations: Iterable<Station>;
+  stations: Iterable<{ spot: number; user: string; device: number }>;
   lossReason: number;
   duration: number;
 }
@@ -351,6 +355,10 @@ class RoomConnection {
   setFlashlight(on: boolean) {
     this.room?.send(GAME_MESSAGES.flashlight, { on });
   }
+  /** At a charging station: this device, not the other one. */
+  charge(device: Device) {
+    this.room?.send(GAME_MESSAGES.charge, { device });
+  }
   /** The radio's talk key: asks for the channel, or gives it back. */
   setRadioKey(on: boolean) {
     this.room?.send(GAME_MESSAGES.radio, { on });
@@ -509,7 +517,11 @@ class RoomConnection {
           pump: at(DOOR_STATUSES, g.doorPump),
         },
         radioSpeaker: g.radioSpeaker,
-        stations: [...g.stations].map(({ spot, user }) => ({ spot, user })),
+        stations: [...g.stations].map(({ spot, user, device }) => ({
+          spot,
+          user,
+          device: at(DEVICES, device),
+        })),
         lossReason: at(LOSS_REASONS, g.lossReason),
         duration: g.duration,
       },
@@ -537,11 +549,13 @@ class RoomConnection {
       });
       if (sessionId === this.room?.sessionId) {
         setRadio({ battery: p.battery, on: p.radioOn });
+        torchFromServer({ battery: p.lightBattery, on: p.flashlight });
         return;
       }
       liveBodies.set(p.userId, {
         loudness: p.loudness / LOUDNESS_STEPS,
         battery: p.battery,
+        lightBattery: p.lightBattery,
         stamina: p.stamina / 100,
         exhausted: p.exhausted,
       });
@@ -591,6 +605,7 @@ class RoomConnection {
     this.buffers.clear();
     liveBodies.clear();
     setRadio(FULL_RADIO);
+    resetTorch();
   }
 }
 

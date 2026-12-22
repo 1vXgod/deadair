@@ -49,7 +49,7 @@ export interface GameFields {
   doorControl: number;
   round: number;
   radioSpeaker: string;
-  stations: { spot: number; user: string }[];
+  stations: { spot: number; user: string; device: number }[];
 }
 
 export class Bot {

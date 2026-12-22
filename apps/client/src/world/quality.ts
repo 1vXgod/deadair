@@ -10,6 +10,8 @@ export interface QualityPreset {
   lights: number;
   /** Shadow-casting key lights. */
   keyLights: number;
+  /** Team mates whose flashlights light up what they point at (the nearest ones). */
+  mateTorches: number;
   bloom: boolean;
   ambientOcclusion: boolean;
   /** Multisampling of the post-processing buffer. */
@@ -24,6 +26,7 @@ export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
     shadowMapSize: 512,
     lights: 5,
     keyLights: 1,
+    mateTorches: 1,
     bloom: false,
     ambientOcclusion: false,
     samples: 0,
@@ -35,6 +38,7 @@ export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
     shadowMapSize: 1024,
     lights: 8,
     keyLights: 2,
+    mateTorches: 2,
     bloom: true,
     ambientOcclusion: false,
     samples: 4,
@@ -46,6 +50,7 @@ export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
     shadowMapSize: 2048,
     lights: 11,
     keyLights: 2,
+    mateTorches: 2,
     bloom: true,
     ambientOcclusion: true,
     samples: 4,

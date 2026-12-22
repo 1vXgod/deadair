@@ -6,6 +6,9 @@ import { buildFuse } from './facility/fuse-model';
 import type { Kit } from './facility/kit';
 import { Model } from './facility/Model';
 import { buildHandset } from './facility/radio-models';
+import { buildTorch, buildTorchGlass } from './facility/torch-model';
+import { TorchBeam } from './facility/TorchBeam';
+import type { TorchPose } from './net/live-poses';
 
 // A facility worker: hi-vis orange suit, hard hat, respirator, air pack. Faces +z,
 // feet at y = 0, 1.8 m tall. Eight limbs move; everything else is one mesh per surface.
@@ -73,10 +76,6 @@ function buildShin(kit: Kit) {
   kit.box('dark', '#30353d', [0.13, 0.12, 0.05], [0, 0.02, 0.085], { bevel: 0.02 });
   kit.box('dark', BOOT, [0.17, 0.14, 0.3], [0, -0.37, 0.045], { bevel: 0.035 });
 }
-function buildTorch(kit: Kit) {
-  kit.cylinder('dark', '#2b3037', 0.028, 0.2, [0, 0, 0], { axis: 'z', sides: 10 });
-  kit.cylinder('dark', '#3a3f48', 0.045, 0.06, [0, 0, 0.12], { axis: 'z', sides: 12 });
-}
 
 export interface WorkerPose {
   /** Metres per second, measured. */
@@ -89,12 +88,16 @@ export function Worker({
   pose,
   carrying = false,
   torch = false,
+  beam,
   radio = false,
 }: {
   color: string;
   pose: RefObject<WorkerPose>;
   carrying?: boolean;
+  /** A flashlight in the hand, switched on. */
   torch?: boolean;
+  /** How bright it is; gets to know where it points. */
+  beam?: RefObject<TorchPose>;
   /** Talking on the walkie-talkie: held to the face. */
   radio?: boolean;
 }) {
@@ -160,6 +163,13 @@ export function Worker({
     }
   });
 
+  const flashlight = torch && (
+    <>
+      <Model build={buildTorch} shadow={false} />
+      <Model build={buildTorchGlass} shadow={false} />
+      {beam && <TorchBeam pose={beam} />}
+    </>
+  );
   return (
     <group>
       <group ref={hips} position={[0, 0.86, 0]}>
@@ -195,9 +205,9 @@ export function Worker({
                   <Model build={buildHandset} shadow={false} />
                 </group>
               )}
-              {torch && !carrying && side < 0 && (
+              {flashlight && !carrying && side < 0 && (
                 <group position={[0, -0.32, 0.03]} rotation={[Math.PI / 2, 0, 0]}>
-                  <Model build={buildTorch} shadow={false} />
+                  {flashlight}
                 </group>
               )}
             </group>
@@ -206,6 +216,12 @@ export function Worker({
         {carrying && (
           <group position={[0, 0.22, 0.46]}>
             <Model build={buildFuse} />
+          </group>
+        )}
+        {flashlight && carrying && (
+          // Both hands are full: clipped to the right shoulder strap.
+          <group position={[-0.15, 0.47, 0.17]} rotation={[0.05, 0, 0]}>
+            {flashlight}
           </group>
         )}
       </group>

@@ -30,6 +30,8 @@ export interface PlayerState {
   loudness: number;
   battery: number;
   radioOn: boolean;
+  flashlight: boolean;
+  lightBattery: number;
   connected: boolean;
 }
 export interface WorldStateView {

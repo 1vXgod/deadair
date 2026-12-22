@@ -11,8 +11,9 @@ React, React Three Fiber and Rapier in the browser; Fastify and Colyseus on the 
 LiveKit for voice. See [docs/PLAN.md](docs/PLAN.md) for what comes next and
 [DEVELOPMENT.md](DEVELOPMENT.md) for the design, progress and open tasks.
 
-**Keys:** WASD to move, Shift to sprint, Space to jump, E to use, G to drop. Hold R to talk on the radio during a round,
-and V in the lobby and on the results screen. Enter opens the chat in the lobby.
+**Keys:** WASD to move, Shift to sprint, Space to jump, E to use, G to drop, F for the flashlight. Hold R
+to talk on the radio during a round, and V in the lobby and on the results screen. Enter opens the chat
+in the lobby.
 
 ## Run it locally
 

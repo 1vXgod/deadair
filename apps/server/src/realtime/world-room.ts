@@ -1,5 +1,6 @@
 import { Room, ServerError, type AuthContext, type Client, type Deferred } from '@colyseus/core';
 import {
+  chargeMessageSchema,
   chatMessageSchema,
   dequantizePosition,
   emptyMessageSchema,
@@ -21,7 +22,6 @@ import {
   LOBBY_POINTS,
   SPAWN_POINTS,
   spawnCenter,
-  RADIO,
   radioMessageSchema,
   voiceMessageSchema,
   targetMessageSchema,
@@ -206,23 +206,22 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         this.syncGame();
       });
       this.handle(GAME_MESSAGES.radio, radioMessageSchema, (client, { on }) => {
-        const player = this.state.players.get(client.sessionId);
-        const member = this.members.get(client.sessionId);
-        if (!player || !member) return;
-        if (!on || player.muted) this.round.radio.release(client.sessionId);
-        else {
-          this.round.radio.press({
-            id: client.sessionId,
-            userId: player.userId,
-            position: member.track.position,
-            connected: player.connected,
-          });
-        }
+        const player = this.roundPlayer(client.sessionId);
+        if (!player) return;
+        const { muted } = this.state.players.get(client.sessionId)!;
+        if (on && !muted) this.round.radio.press(player);
+        else this.round.radio.release(client.sessionId);
         this.syncGame();
       });
       this.handle(GAME_MESSAGES.flashlight, flashlightMessageSchema, (client, { on }) => {
-        const player = this.state.players.get(client.sessionId);
-        if (player) player.flashlight = on;
+        const player = this.roundPlayer(client.sessionId);
+        if (player) this.round.flashlights.switch(player, on);
+        this.syncGame();
+      });
+      this.handle(GAME_MESSAGES.charge, chargeMessageSchema, (client, { device }) => {
+        const player = this.roundPlayer(client.sessionId);
+        if (player) this.round.stations.choose(player, device);
+        this.syncGame();
       });
       this.syncGame();
       this.clock.setInterval(() => {
@@ -274,6 +273,7 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       player.exhausted = false;
       player.connected = true;
       player.flashlight = false;
+      player.lightBattery = 100;
       player.escaped = false;
       const hasHost = [...this.state.players.values()].some((p) => p.isHost);
       player.isHost = inherited?.isHost ?? !hasHost;
@@ -595,12 +595,18 @@ export function createWorldRoom(deps: WorldRoomDeps) {
     // The round
     // -----------------------------------------------------------------------
 
+    private roundPlayer(id: string): RoundPlayer | undefined {
+      const player = this.state.players.get(id);
+      const member = this.members.get(id);
+      if (!player || !member) return undefined;
+      const { userId, connected } = player;
+      return { id, userId, position: member.track.position, connected };
+    }
+
     private *roundPlayers(): Iterable<RoundPlayer> {
-      for (const [id, member] of this.members) {
-        const player = this.state.players.get(id);
-        if (!player) continue;
-        const { userId, connected } = player;
-        yield { id, userId, position: member.track.position, connected };
+      for (const id of this.members.keys()) {
+        const player = this.roundPlayer(id);
+        if (player) yield player;
       }
     }
 
@@ -667,10 +673,12 @@ export function createWorldRoom(deps: WorldRoomDeps) {
 
     private syncGame() {
       syncGameState(this.state.game, this.round.view);
-      const { radio } = this.round;
+      const { radio, flashlights } = this.round;
       for (const [sessionId, player] of this.state.players) {
-        player.battery = Math.ceil((100 * radio.battery(player)) / RADIO.batterySeconds);
+        player.battery = radio.batteries.percent(player);
         player.radioOn = radio.works(player);
+        player.flashlight = flashlights.isOn({ id: sessionId });
+        player.lightBattery = flashlights.batteries.percent(player);
         if (!this.mayTalk(sessionId)) setLoudness(player, 0);
       }
     }

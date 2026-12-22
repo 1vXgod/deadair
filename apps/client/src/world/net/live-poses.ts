@@ -1,7 +1,8 @@
 import type { Vector3 } from 'three';
 
 export interface TorchPose {
-  on: boolean;
+  /** 0 (off) … 1. */
+  glow: number;
   position: Vector3;
   direction: Vector3;
 }
@@ -20,8 +21,10 @@ export const livePoses = {
 export interface LiveBody {
   /** 0…1; 0 = not talking. */
   loudness: number;
-  /** Percent. */
+  /** Of the radio, percent. */
   battery: number;
+  /** Of the flashlight, percent. */
+  lightBattery: number;
   /** 0…1. */
   stamina: number;
   exhausted: boolean;

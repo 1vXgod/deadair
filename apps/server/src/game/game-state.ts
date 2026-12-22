@@ -1,5 +1,6 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
+  DEVICES,
   DOOR_IDS,
   DOOR_STATUSES,
   EXIT_STATUSES,
@@ -18,6 +19,8 @@ export const StationState = schema(
     spot: t.uint8(),
     /** Session id of whoever is charging, or ''. */
     user: t.string(),
+    /** Index into DEVICES: what of theirs is in it. */
+    device: t.uint8(),
   },
   'StationState',
 );
@@ -84,11 +87,12 @@ export function syncGameState(state: GameState, view: GameView): void {
   for (const id of DOOR_IDS) state[DOOR_FIELDS[id]] = DOOR_STATUSES.indexOf(view.doors[id]);
   state.radioSpeaker = view.radioSpeaker;
   while (state.stations.length > view.stations.length) state.stations.pop();
-  view.stations.forEach(({ spot, user }, i) => {
+  view.stations.forEach(({ spot, user, device }, i) => {
     let station = state.stations[i];
     if (!station) state.stations.push((station = new StationState()));
     station.spot = spot;
     station.user = user;
+    station.device = DEVICES.indexOf(device);
   });
   state.lossReason = LOSS_REASONS.indexOf(view.lossReason);
   state.duration = view.duration;

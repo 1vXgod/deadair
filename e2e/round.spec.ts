@@ -6,7 +6,7 @@ import {
   type InteractableId,
   type RoomId,
 } from '../packages/shared/src/index.js';
-import { chromium, expect, type Browser } from '@playwright/test';
+import { chromium, expect, type Browser, type Locator } from '@playwright/test';
 import { CHROMIUM_ARGS, E2E_CHANNEL } from './chromium-args.js';
 import { Driver } from './driver.js';
 import { registerVerified, startRound, voices, waitForRoom, test } from './helpers.js';
@@ -141,6 +141,11 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   }
   await startRound(a.page, b.page);
   await expect(b.page.getByTestId('time-left')).toHaveText(/^(10:00|09:)/);
+  // B uses the flashlight on the way to the sheet, and will need a station for it later.
+  const torch = b.page.getByTestId('flashlight');
+  await expect(torch).toHaveAttribute('data-on', 'false');
+  await b.page.keyboard.press('KeyF');
+  await expect(torch).toHaveAttribute('data-on', 'true');
 
   // A fetches the fuse and carries it to the generator; B finds the start-up sheet.
   const view = await a.view();
@@ -198,9 +203,8 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   await expect.poll(() => voices(a.page), { timeout: 10_000 }).toBeGreaterThan(0.004);
   await b.page.waitForTimeout(3_000);
   await b.page.keyboard.up('KeyR');
-  const battery = async () => Number(await radio.getAttribute('data-battery'));
-  const low = await battery();
-  expect(low).toBeLessThan(92);
+  const battery = async (of: Locator) => Number(await of.getAttribute('data-battery'));
+  expect(await battery(radio)).toBeLessThan(92);
   await a.run([32.4, 1.35]);
   for (const color of sequence as ('red' | 'yellow' | 'blue')[]) {
     await a.use(`generator.${color}`, at(`generator.${color}`));
@@ -217,10 +221,25 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   else await leave(b, sheet.room);
   if (station.room === 'generator') await enter(b, 'generator');
   await b.walkToStation(station.spot);
-  await expect(radio).toHaveAttribute('data-station', 'charging');
+  // One device at a time. The flashlight is on, so the radio goes first; E swaps them.
+  await expect(radio).toHaveAttribute('data-charging', 'true');
+  await expect(torch).toHaveAttribute('data-charging', 'false');
   await expect.poll(async () => (await a.view()).stations.some((s) => s.user !== '')).toBe(true);
-  await shot('3b-charging');
-  await expect.poll(battery, { timeout: 25_000 }).toBe(100);
+  await shot('3b-charging-radio');
+  await expect(b.page.locator('[data-target="charge.flashlight"]')).toBeVisible();
+  await b.page.keyboard.press('KeyE');
+  await expect(torch).toHaveAttribute('data-charging', 'true');
+  await expect(torch).toHaveAttribute('data-on', 'false');
+  await expect(radio).toHaveAttribute('data-charging', 'false');
+  const waiting = await battery(radio);
+  expect(waiting).toBeLessThan(100);
+  await b.page.waitForTimeout(800);
+  await shot('3c-charging-flashlight');
+  expect(await battery(radio)).toBe(waiting);
+  await expect(b.page.locator('[data-target="charge.radio"]')).toBeVisible();
+  // Once the flashlight is full, the station goes on with the radio by itself.
+  await expect.poll(() => battery(torch), { timeout: 35_000 }).toBe(100);
+  await expect.poll(() => battery(radio), { timeout: 25_000 }).toBe(100);
   await expect(radio).toHaveAttribute('data-station', 'none');
   if (station.room === 'generator') await leave(b, 'generator');
   else await b.walk(-5, 5);

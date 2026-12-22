@@ -8,6 +8,7 @@ import { blink } from './blink';
 import { Lamp } from './Lamp';
 import { Model } from './Model';
 import { buildHandset, buildStation, buildStationLight } from './radio-models';
+import { buildTorch } from './torch-model';
 
 const SIGN: Decal = {
   text: 'CHARGING STATION',
@@ -19,18 +20,25 @@ const SIGN: Decal = {
 };
 const LAMPS = 5;
 
-/** Red without power, green when free; while someone charges the lamps count their battery. */
+/** Red without power, green when free; while something charges the lamps count its battery. */
 function Station({ index }: { index: number }) {
   const user = useGameStore((s) => s.view.stations[index]?.user ?? '');
+  const device = useGameStore((s) => s.view.stations[index]?.device ?? 'radio');
   const talking = useGameStore((s) => user !== '' && s.view.radioSpeaker === user);
   const powered = useGameStore((s) => stationsPowered(s.view));
   return (
     <>
       <Model build={buildStation} />
       {powered && <Model build={buildStationLight} shadow={false} />}
-      {user !== '' && !talking && (
+      {user !== '' && device === 'radio' && !talking && (
         <group position={[0, -0.06, 0.125]} scale={1.15}>
           <Model build={buildHandset} />
+        </group>
+      )}
+      {user !== '' && device === 'flashlight' && (
+        // Standing in the dock, glass up.
+        <group position={[0, -0.045, 0.125]} rotation={[-Math.PI / 2, 0, 0]} scale={1.15}>
+          <Model build={buildTorch} />
         </group>
       )}
       {Array.from({ length: LAMPS }, (_, i) => (
@@ -42,7 +50,7 @@ function Station({ index }: { index: number }) {
           level={(time) => {
             if (!powered) return i === 2 ? blink(time, 0.5) * 0.8 : 0;
             if (!user) return 0.8;
-            const filled = chargeOf(user) * LAMPS;
+            const filled = chargeOf(user, device) * LAMPS;
             return filled >= i + 1 ? 1.2 : filled >= i ? blink(time, 2.5) : 0.04;
           }}
         />

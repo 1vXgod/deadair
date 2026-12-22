@@ -166,7 +166,7 @@ describe('radio during a round', () => {
       y: ROOMS[spot.room].floor + PLAYER_CENTER_Y,
       z: spot.z + Math.cos(spot.rotationY) * 0.7,
     };
-    round.radio.tick(4, [player]);
+    round.stations.tick(4, [player]);
     await waitFor(() => last()?.talk === true && last()?.hear === true, 3000, 'back on');
 
     // Empty again: after the round everyone talks freely.

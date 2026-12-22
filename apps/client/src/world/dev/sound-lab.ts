@@ -1,12 +1,18 @@
 import {
+  freshStamina,
   LOUDNESS_STEPS,
   RADIO,
   radioQuality,
+  restStamina,
   SOUND,
+  spendStamina,
+  STAMINA,
   type Propagation,
   type Reach,
   type ReverbKind,
+  type Stamina,
 } from '@deadair/shared';
+import { Breathing } from '../audio/breath';
 import { audio } from '../audio/engine';
 import { glide, graph, SpatialEmitter } from '../audio/graph';
 import { listenTo } from '../audio/measure';
@@ -17,13 +23,16 @@ import { VoiceChain } from '../audio/voice-chain';
 import { leveled, madeUpVoice } from './test-voice';
 import type { SoundMoment } from './sound-scenes';
 
-/** What is heard: something in the building, or a teammate on the radio. */
-export type Source = 'person' | 'steps' | 'machine' | 'radio';
+/** What is heard: something in the building, somebody out of breath, or a teammate on the radio. */
+export type Source = 'person' | 'steps' | 'breath' | 'machine' | 'radio';
+/** Who is out of breath: this player, or somebody else in the building. */
+export type Runner = 'me' | 'man' | 'woman';
 
 /** How far each of them carries. The radio reaches everywhere. */
 export const REACHES: Record<Exclude<Source, 'radio'>, Reach> = {
   person: SOUND.calls,
   steps: SOUND.footsteps,
+  breath: SOUND.breath,
   machine: SOUND.charger,
 };
 
@@ -33,8 +42,13 @@ export interface LabReading {
   room: ReverbKind;
   /** Seconds of talking left. */
   battery: number;
+  /** Of whoever sprints and rests, over and over. */
+  stamina: Stamina;
+  resting: boolean;
 }
 
+/** Seconds from running empty until the next sprint. */
+const REST_SECONDS = 17;
 const UPDATE_MS = 100;
 const STEP_SECONDS = 0.5;
 const LOW_BEEP_SECONDS = 6;
@@ -46,6 +60,11 @@ const LOW_BEEP_SECONDS = 6;
 export class SoundLab {
   /** Seconds of talking left in the radio. */
   battery: number = RADIO.batterySeconds;
+  private runner: Runner = 'me';
+  private breathing: Breathing | null = null;
+  private stamina = freshStamina();
+  private rested = 0;
+  private frameAt = 0;
   private voice: GainNode | null = null;
   private call: GainNode | null = null;
   private emitter: SpatialEmitter | null = null;
@@ -124,6 +143,37 @@ export class SoundLab {
     }
   }
 
+  /** Starts over with a full bar. */
+  sprint(runner: Runner) {
+    if (runner !== this.runner) {
+      this.breathing?.stop();
+      this.breathing = null;
+    }
+    this.runner = runner;
+    this.stamina = freshStamina();
+    this.rested = 0;
+  }
+
+  /** Sprints until empty, stands still, sprints again. */
+  private breathe(seconds: number, moment: SoundMoment, active: boolean) {
+    const { runner, stamina } = this;
+    this.breathing ??= new Breathing(runner === 'me' ? undefined : { voice: runner, pitch: 1 });
+    const at = runner === 'me' ? null : { ...moment.sound, y: moment.sound.y - 0.7 };
+    if (!active) {
+      this.breathing.update(seconds, null, at);
+      return;
+    }
+    const running = this.rested === 0 && !stamina.exhausted;
+    if (running) spendStamina(stamina, seconds / STAMINA.sprintSeconds);
+    else {
+      restStamina(stamina, seconds, true);
+      this.rested += seconds;
+      if (this.rested >= REST_SECONDS) this.rested = 0;
+    }
+    const { level, exhausted } = stamina;
+    this.breathing.update(seconds, { level, exhausted, running }, at);
+  }
+
   /** Every frame. Null `source`: silence. */
   update(moment: SoundMoment, source: Source | null): LabReading | null {
     const { emitter, call, chain, radio } = this;
@@ -135,6 +185,9 @@ export class SoundLab {
     audio.placeLoop('charger0', moment.sound);
 
     const now = performance.now();
+    const frame = Math.min(0.05, (now - this.frameAt) / 1000);
+    this.frameAt = now;
+    this.breathe(frame, moment, source === 'breath');
     if (source === 'steps' && now - this.stepAt > STEP_SECONDS * 1000) {
       this.stepAt = now;
       audio.footstep(moment.sound, moment.waterY > -1 ? 'water' : 'concrete', STEP_VOLUME.run);
@@ -146,11 +199,18 @@ export class SoundLab {
       this.updatedAt = now;
       this.transmit(source === 'radio' ? seconds : 0);
     }
-    const place = source === 'machine' ? audio.heard('charger0') : emitter.heard;
+    const place =
+      source === 'machine'
+        ? audio.heard('charger0')
+        : source === 'breath'
+          ? this.breathing?.heard
+          : emitter.heard;
     return {
-      heard: source === 'radio' || source === null ? null : place,
+      heard: source === 'radio' || source === null ? null : (place ?? null),
       room: graph.room,
       battery: this.battery,
+      stamina: { ...this.stamina },
+      resting: this.rested > 0 || this.stamina.exhausted,
     };
   }
 
@@ -182,6 +242,8 @@ export class SoundLab {
   stop() {
     this.stopVoice();
     audio.silence();
+    this.breathing?.stop();
+    this.breathing = null;
     this.chain?.dispose();
     this.radio?.dispose();
     this.emitter?.dispose();

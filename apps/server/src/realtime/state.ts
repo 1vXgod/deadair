@@ -31,7 +31,10 @@ export const PlayerState = schema(
     exhausted: t.boolean(),
     /** False while the player is inside the reconnection window. */
     connected: t.boolean(),
+    /** Theirs is on. */
     flashlight: t.boolean(),
+    /** Its battery, percent. */
+    lightBattery: t.uint8(),
     /** In the evacuation lift while it is open; frozen when the round ends. */
     escaped: t.boolean(),
   },

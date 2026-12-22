@@ -1,5 +1,5 @@
 /**
- * Every balance value of the game in one place: round, water, movement, radio, sound. The
+ * Every balance value of the game in one place: round, water, movement, radio, light, sound. The
  * server applies the rules; the client uses the same numbers to show and play them.
  */
 
@@ -85,8 +85,8 @@ export const STAMINA = {
   slowFactor: 0.85,
   /** One jump (share of the bar). */
   jumpCost: 0.05,
-  /** Breathing can be heard below this share, louder the emptier the bar. */
-  breathBelow: 0.65,
+  /** Breathing can be heard below this share, harder the emptier the bar (see BREATH). */
+  breathBelow: 0.95,
   /** What the server lets pass beyond its own count, for delays: seconds of sprinting... */
   graceSeconds: 1.2,
   /** ...and how long until that allowance is whole again. */
@@ -130,6 +130,39 @@ export const RADIO = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// Flashlight: a battery of its own, charged at the same stations
+// ---------------------------------------------------------------------------
+
+export const FLASHLIGHT = {
+  /** Seconds of light in a full battery. It drains only while on and never refills by itself. */
+  batterySeconds: 180,
+  /** Seconds at a charging station from empty to full. A station charges one device at a time. */
+  rechargeSeconds: 30,
+  /** Below this many seconds it flickers, more and more towards the end... */
+  lowSeconds: 20,
+  /** ...and gets weaker, down to this share of its brightness. */
+  lastGlow: 0.55,
+  /**
+   * How much light falls on a surface. Never more than `brightness`, however close: white paper
+   * stays well below the point where it glows and burns out (the bloom threshold), so the writing
+   * on it can be read.
+   */
+  brightness: 2.8,
+  /** Closer than `nearMetres` it dims smoothly, down to `nearShare` right in front of the glass. */
+  nearShare: 0.78,
+  nearMetres: 2.5,
+  /** Half as bright at this distance, and nothing from `reach` on. */
+  halfMetres: 16,
+  reach: 26,
+  /** The bright middle of the beam: half its opening angle in radians, and its soft edge. */
+  angle: 0.42,
+  softEdge: 0.65,
+  /** Around it a wide, faint glow: half its opening angle, and its share of the brightness. */
+  spillAngle: 0.85,
+  spill: 0.16,
+} as const;
+
+// ---------------------------------------------------------------------------
 // Sound (distances in metres)
 // ---------------------------------------------------------------------------
 
@@ -139,6 +172,8 @@ export const SOUND = {
   footsteps: { full: 1, silent: 16 },
   /** Someone out of breath. */
   breath: { full: 1, silent: 12 },
+  /** The button of a flashlight. */
+  click: { full: 0.8, silent: 9 },
   machines: { full: 4, silent: 38 },
   /** A charging station at work. */
   charger: { full: 2, silent: 30 },
@@ -178,6 +213,39 @@ export const SOUND = {
     tight: { seconds: 0.32, level: 0.12, cutoff: 5_800, delay: 0.002 },
     flooded: { seconds: 1.1, level: 0.24, cutoff: 850, delay: 0.01 },
   },
+} as const;
+
+/**
+ * Out of breath: recorded breaths (CREDITS.md), each one picked, timed and levelled by how hard
+ * someone breathes. Pairs are [hardly at all, right after running empty].
+ */
+export const BREATH = {
+  /** Seconds of one breath in and out, and the pauses after them. */
+  inSeconds: [1, 0.42],
+  outSeconds: [1.15, 0.43],
+  turnSeconds: [0.12, 0.01],
+  restSeconds: [0.85, 0.03],
+  /** Volume in decibels, and how bright it sounds (low-pass, Hz). */
+  decibels: [-30, 0],
+  cutoff: [2_600, 9_000],
+  /** Breathing in is softer than breathing out. */
+  inDecibels: -4,
+  /** No two breaths are alike: up to this much longer or shorter, higher or lower, louder or softer. */
+  varySeconds: 0.09,
+  varyPitch: 0.035,
+  varyDecibels: 1.5,
+  /** Now and then one is deeper: one in so many. */
+  deepOneIn: 7,
+  /** Whoever runs breathes at least this fast (0…1), however fresh. */
+  runningPace: 0.7,
+  /** Seconds to get out of breath, and to calm down again. */
+  riseSeconds: 1,
+  calmSeconds: 2.4,
+  /** Volume of your own breathing, and of someone right next to you. */
+  own: 0.3,
+  others: 1,
+  /** While somebody talks on the radio all breathing drops to this. */
+  underRadio: 0.35,
 } as const;
 
 /**

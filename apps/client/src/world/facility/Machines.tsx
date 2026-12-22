@@ -579,7 +579,7 @@ function DocumentSheet() {
           roughness={0.85}
           emissiveMap={texture}
           emissive="#ffffff"
-          emissiveIntensity={0.28}
+          emissiveIntensity={0.1}
         />
       </mesh>
       {[-0.52, 0.5].map((x, i) => (

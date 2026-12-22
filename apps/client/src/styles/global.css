@@ -1361,6 +1361,7 @@ kbd {
   transform: scale(1.25);
 }
 .gh-prompt,
+.gh-hint,
 .gh-carry,
 .gh-notice {
   position: absolute;
@@ -1370,14 +1371,27 @@ kbd {
   font: 600 20px/1.2 var(--font-display);
   letter-spacing: 0.05em;
 }
-.gh-prompt {
-  top: calc(50% + 34px);
+.gh-prompt,
+.gh-hint {
   padding: 7px 14px 7px 8px;
   border-radius: 4px;
   background: rgb(7 9 11 / 0.78);
   text-transform: uppercase;
 }
+.gh-prompt {
+  top: calc(50% + 34px);
+}
+.gh-hint {
+  bottom: 78px;
+  animation: gh-hint-in 260ms ease-out;
+}
+@keyframes gh-hint-in {
+  from {
+    opacity: 0;
+  }
+}
 .gh-prompt kbd,
+.gh-hint kbd,
 .gh-carry kbd {
   margin-right: 5px;
   border-color: #fff;
@@ -1473,11 +1487,39 @@ kbd {
 .gh-out {
   color: var(--mint);
 }
-.gh-radio {
+.gh-radio,
+.gh-torch {
   display: flex;
   align-items: center;
   gap: 12px;
   color: var(--paper);
+}
+/* The flashlight's battery stands back while it is off. */
+.gh-torch {
+  opacity: 0.62;
+  transition: opacity 200ms;
+}
+.gh-torch--on {
+  opacity: 1;
+}
+.gh-torch--on > svg {
+  color: var(--gold-hi);
+}
+.gh-torch--low {
+  color: var(--coral);
+}
+.gh-torch .gh-battery {
+  height: 13px;
+}
+.gh-torch .gh-battery::after {
+  height: 4px;
+}
+.gh-torch .gh-battery svg {
+  top: -3px;
+}
+.gh-torch small {
+  color: var(--gold-hi);
+  font: 500 15px/1 var(--font-text);
 }
 .gh-radio--off {
   color: var(--coral);
@@ -1490,7 +1532,7 @@ kbd {
 .gh-radio--listening .gh-radio__label {
   color: var(--mint);
 }
-.gh-radio__battery {
+.gh-battery {
   position: relative;
   display: flex;
   width: 46px;
@@ -1498,7 +1540,7 @@ kbd {
   padding: 2px;
   border: 1.5px solid currentColor;
 }
-.gh-radio__battery::after {
+.gh-battery::after {
   content: '';
   position: absolute;
   top: 3px;
@@ -1507,13 +1549,13 @@ kbd {
   height: 7px;
   background: currentColor;
 }
-.gh-radio__battery span {
+.gh-battery span {
   flex: 1;
   background: var(--mint);
   transform-origin: left;
   transition: transform 200ms linear;
 }
-.gh-radio__battery svg {
+.gh-battery svg {
   position: absolute;
   top: -1px;
   left: 14px;
@@ -1521,10 +1563,11 @@ kbd {
   fill: currentColor;
   filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000);
 }
-.gh-radio--low .gh-radio__battery {
+.gh-radio--low .gh-battery {
   color: var(--coral);
 }
-.gh-radio--low .gh-radio__battery span {
+.gh-radio--low .gh-battery span,
+.gh-torch--low .gh-battery span {
   background: var(--coral);
 }
 .gh-radio__bars {

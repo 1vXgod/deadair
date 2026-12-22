@@ -56,6 +56,8 @@ export class AudioGraph {
   /** The room around the listener, as heard. */
   room: ReverbKind = 'tight';
   shut: ReadonlySet<OpeningId> = new Set();
+  /** Somebody is coming through on the radio right now: other sounds may step back. */
+  radioOpen = false;
   private waterY = -100;
 
   private readonly emitters = new Set<SpatialEmitter>();

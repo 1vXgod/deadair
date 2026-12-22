@@ -4,6 +4,7 @@ import {
   DOOR_LOCKDOWN_MS,
   DOORS,
   EXIT_ZONE,
+  FLASHLIGHT,
   FUSE_SPOTS,
   GENERATOR_START_MS,
   GENERATOR_TRIP_MS,
@@ -28,8 +29,8 @@ import {
   type WorldEffect,
 } from '@deadair/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { stationSets } from '../src/game/radio.js';
 import { facilityMoveError, FacilityRound, type RoundPlayer } from '../src/game/round.js';
+import { stationSets } from '../src/game/stations.js';
 
 /** Deterministic random numbers (mulberry32). */
 function seeded(seed: number) {
@@ -422,25 +423,27 @@ describe('incidents and rounds', () => {
   });
 });
 
+/** The middle of the hall: no charging station within reach. */
+const away = { x: 0, y: PLAYER_CENTER_Y, z: 0 };
+const seconds = (s: number) => sim.advance(s * 1000);
+const goTo = (id: string, station: number) => {
+  const s = STATION_SPOTS[sim.view.stations[station]!.spot]!;
+  sim.player(id).position = {
+    x: s.x + Math.sin(s.rotationY) * 0.7,
+    y: ROOMS[s.room].floor + PLAYER_CENTER_Y,
+    z: s.z + Math.cos(s.rotationY) * 0.7,
+  };
+};
+
 describe('radio', () => {
-  const away = { x: 0, y: PLAYER_CENTER_Y, z: 0 };
   const radio = () => sim.round.radio;
   const talk = (id: string) => radio().press(sim.player(id));
-  const battery = (id: string) => radio().battery(sim.player(id));
-  const seconds = (s: number) => sim.advance(s * 1000);
+  const battery = (id: string) => radio().batteries.of(sim.player(id));
   /** Uses up some of the battery, away from any station. */
   const use = (id: string, s: number) => {
     talk(id);
     seconds(s);
     radio().release(id);
-  };
-  const goTo = (id: string, station: number) => {
-    const s = STATION_SPOTS[sim.view.stations[station]!.spot]!;
-    sim.player(id).position = {
-      x: s.x + Math.sin(s.rotationY) * 0.7,
-      y: ROOMS[s.room].floor + PLAYER_CENTER_Y,
-      z: s.z + Math.cos(s.rotationY) * 0.7,
-    };
   };
   beforeEach(() => {
     for (const p of sim.players) p.position = { ...away };
@@ -599,5 +602,198 @@ describe('radio', () => {
     expect(sim.view.phase).toBe('lost');
     expect(sim.view.radioSpeaker).toBe('');
     expect(talk('b')).toBe(false);
+  });
+});
+
+describe('flashlight', () => {
+  const lights = () => sim.round.flashlights;
+  const press = (id: string, on: boolean) => lights().switch(sim.player(id), on);
+  const isOn = (id: string) => lights().isOn(sim.player(id));
+  const left = (id: string) => lights().batteries.of(sim.player(id));
+  const talkLeft = (id: string) => sim.round.radio.batteries.of(sim.player(id));
+  const station = () => sim.view.stations[0]!;
+  const choose = (id: string, device: 'radio' | 'flashlight') =>
+    sim.round.stations.choose(sim.player(id), device);
+  /** Burns some of the light, away from any station. */
+  const burn = (id: string, s: number) => {
+    press(id, true);
+    seconds(s);
+    press(id, false);
+  };
+  const talkFor = (id: string, s: number) => {
+    sim.round.radio.press(sim.player(id));
+    seconds(s);
+    sim.round.radio.release(id);
+  };
+  beforeEach(() => {
+    for (const p of sim.players) p.position = { ...away };
+  });
+
+  it('is off until its owner presses F, and drains only while it is on', () => {
+    expect(sim.players.map((p) => isOn(p.id))).toEqual([false, false]);
+    seconds(20);
+    expect(left('a')).toBe(FLASHLIGHT.batterySeconds);
+    burn('a', 60);
+    expect(left('a')).toBeCloseTo(120, 0);
+    expect(left('b')).toBe(180);
+    seconds(60); // and nothing comes back by itself
+    expect(left('a')).toBeCloseTo(120, 0);
+    expect(talkLeft('a')).toBe(RADIO.batterySeconds);
+  });
+
+  it('holds three minutes of light, then stays dark', () => {
+    press('a', true);
+    seconds(178);
+    expect(isOn('a')).toBe(true);
+    expect(sim.noticesOf('a')).toEqual([]);
+    seconds(3);
+    expect(isOn('a')).toBe(false);
+    expect(left('a')).toBe(0);
+    expect(sim.noticesOf('a')).toEqual(['flashlight.empty']);
+    press('a', true);
+    expect(isOn('a')).toBe(false);
+    expect(sim.noticesOf('a')).toEqual(['flashlight.empty', 'flashlight.empty']);
+  });
+
+  it('gives nothing away to whoever flicks the switch very fast', () => {
+    for (let i = 0; i < 100; i++) {
+      press('a', true);
+      press('a', false);
+      sim.advance(100);
+    }
+    expect(left('a')).toBeCloseTo(170, 0);
+  });
+
+  it('refills nothing when a player leaves and comes back, only when a new round starts', () => {
+    press('a', true);
+    seconds(100);
+    sim.round.release('a');
+    sim.players.shift();
+    sim.players.push({ id: 'again', userId: 'user-a', position: { ...away }, connected: true });
+    seconds(10);
+    expect(isOn('again')).toBe(false);
+    expect(left('again')).toBeCloseTo(80, 0);
+    press('again', true);
+    seconds(400);
+    expect(sim.view.phase).toBe('lost');
+    sim.round.start(sim.now);
+    expect(isOn('again')).toBe(false);
+    expect(left('again')).toBe(180);
+  });
+
+  it('comes back as it was after a lost connection, without having used anything', () => {
+    press('a', true);
+    seconds(10);
+    sim.player('a').connected = false;
+    sim.round.release('a');
+    seconds(20);
+    expect(left('a')).toBeCloseTo(170, 0);
+    sim.player('a').connected = true;
+    seconds(10);
+    expect(isOn('a')).toBe(true);
+    expect(left('a')).toBeCloseTo(160, 0);
+  });
+
+  it('only shines during a round', () => {
+    const idle = new Sim(['a']);
+    idle.round.flashlights.switch(idle.player('a'), true);
+    expect(idle.round.flashlights.isOn(idle.player('a'))).toBe(false);
+    press('a', true);
+    sim.view.water = 1;
+    seconds(0.1);
+    expect(sim.view.phase).toBe('lost');
+    expect(isOn('a')).toBe(false);
+  });
+
+  it('charges at the same stations, in half a minute, but only while it is off', () => {
+    burn('a', 181);
+    goTo('a', 0);
+    seconds(5);
+    expect(station().user).toBe(''); // no power yet
+    sim.view.generator = 'running';
+    seconds(15);
+    expect(station()).toMatchObject({ user: 'a', device: 'flashlight' });
+    expect(left('a')).toBeCloseTo(90, 0);
+    press('a', true); // F takes it out again
+    seconds(1);
+    expect(station().user).toBe('');
+    expect(left('a')).toBeCloseTo(89, 0);
+    press('a', false);
+    seconds(15);
+    expect(left('a')).toBeLessThan(180);
+    seconds(1);
+    expect(left('a')).toBe(180);
+    expect(station().user).toBe('');
+    expect(isOn('a')).toBe(false);
+    expect(sim.noticesOf('a').at(-1)).toBe('flashlight.recharged');
+  });
+
+  it('shares the station with the radio: one at a time, and the player chooses', () => {
+    sim.view.generator = 'running';
+    burn('a', 90); // half full
+    talkFor('a', 10); // two thirds full
+    goTo('a', 0);
+    seconds(3);
+    expect(station()).toMatchObject({ user: 'a', device: 'flashlight' });
+    expect(talkLeft('a')).toBeCloseTo(20, 0);
+    choose('a', 'radio');
+    const light = left('a');
+    seconds(3);
+    expect(station().device).toBe('radio');
+    expect(talkLeft('a')).toBeCloseTo(24.5, 0);
+    expect(left('a')).toBe(light);
+    // The radio is full after a while, and then the light goes on.
+    seconds(5);
+    expect(sim.noticesOf('a')).toEqual(['radio.recharged']);
+    expect(station()).toMatchObject({ user: 'a', device: 'flashlight' });
+    seconds(20);
+    expect(sim.noticesOf('a')).toEqual(['radio.recharged', 'flashlight.recharged']);
+    expect(station().user).toBe('');
+  });
+
+  it('goes out when its owner puts it into the station', () => {
+    sim.view.generator = 'running';
+    burn('a', 30);
+    press('a', true);
+    goTo('a', 0);
+    seconds(1);
+    expect(station().user).toBe('');
+    choose('a', 'flashlight');
+    expect(isOn('a')).toBe(false);
+    seconds(1);
+    expect(station()).toMatchObject({ user: 'a', device: 'flashlight' });
+  });
+
+  it('refuses a choice without a station, without power, when full or when someone else is there', () => {
+    burn('a', 30);
+    burn('b', 30);
+    choose('a', 'flashlight');
+    expect(sim.view.stations.every((s) => s.user === '')).toBe(true);
+    goTo('a', 0);
+    choose('a', 'flashlight');
+    expect(station().user).toBe('');
+    sim.view.generator = 'running';
+    goTo('b', 0);
+    choose('b', 'flashlight');
+    choose('a', 'flashlight');
+    expect(station().user).toBe('b');
+    choose('b', 'radio'); // full
+    expect(station()).toMatchObject({ user: 'b', device: 'flashlight' });
+  });
+
+  it('lets whoever is waiting go before the second device', () => {
+    sim.view.generator = 'running';
+    burn('a', 30);
+    talkFor('a', 5);
+    burn('b', 30);
+    goTo('a', 0);
+    seconds(0.2);
+    goTo('b', 0);
+    choose('a', 'radio');
+    seconds(4);
+    expect(talkLeft('a')).toBe(30);
+    expect(station()).toMatchObject({ user: 'b', device: 'flashlight' });
+    seconds(6);
+    expect(station()).toMatchObject({ user: 'a', device: 'flashlight' });
   });
 });

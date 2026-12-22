@@ -1,19 +1,34 @@
-import { DOOR_IDS, OPENINGS, RADIO, ROOM_IDS, ROOMS, SOUND, type OpeningId } from '@deadair/shared';
+import {
+  DOOR_IDS,
+  OPENINGS,
+  RADIO,
+  ROOM_IDS,
+  ROOMS,
+  SOUND,
+  STAMINA,
+  type OpeningId,
+} from '@deadair/shared';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Alert } from '../../components/Feedback';
 import { Icon } from '../../components/Icon';
 import { graph } from '../audio/graph';
 import './dev-sound.css';
-import { REACHES, SoundLab, type LabReading, type Source } from './sound-lab';
+import { REACHES, SoundLab, type LabReading, type Runner, type Source } from './sound-lab';
 import { DRY, FLOODED, head, SOUND_SCENES, type SoundMoment } from './sound-scenes';
 
 const RECORD_SECONDS = 6;
 const SOURCES: readonly [Source, string][] = [
   ['person', 'Injured worker'],
   ['steps', 'Footsteps'],
+  ['breath', 'Breathing'],
   ['machine', 'Charging station'],
   ['radio', 'Radio'],
+];
+const RUNNERS: readonly [Runner, string][] = [
+  ['me', 'You'],
+  ['man', 'A team mate (man)'],
+  ['woman', 'A team mate (woman)'],
 ];
 const ROOM_SOUND = { hall: 'large hall', room: 'room', tight: 'small room', flooded: 'flooded' };
 
@@ -43,6 +58,7 @@ export function DevSoundPage() {
   const [started, setStarted] = useState(false);
   const [source, setSource] = useState<Source>('person');
   const [scene, setScene] = useState<string>('tour');
+  const [runner, setRunner] = useState<Runner>('me');
   const [manual, setManual] = useState(MANUAL);
   const [recording, setRecording] = useState<{ left: number; level: number } | null>(null);
   const [own, setOwn] = useState(false);
@@ -104,11 +120,13 @@ export function DevSoundPage() {
     setStarted(true);
   }
 
-  function choose(next: { source?: Source; scene?: string }) {
+  function choose(next: { source?: Source; scene?: string; runner?: Runner }) {
     if (!started) start();
     began.current = 0;
     if (next.source) setSource(next.source);
     if (next.source === 'radio') lab.battery = RADIO.batterySeconds;
+    if (next.source === 'breath' || next.runner) lab.sprint(next.runner ?? runner);
+    if (next.runner) setRunner(next.runner);
     if (next.scene) setScene(next.scene);
   }
 
@@ -143,6 +161,12 @@ export function DevSoundPage() {
   const current = now ? SOUND_SCENES[now.index] : undefined;
   const radio = source === 'radio';
   const spoken = radio || source === 'person';
+  const breath = source === 'breath';
+  /** Heard in the player's own head, not somewhere in the building. */
+  const placeless = radio || (breath && runner === 'me');
+  const bar = radio
+    ? (reading?.battery ?? RADIO.batterySeconds) / RADIO.batterySeconds
+    : (reading?.stamina.level ?? 1);
 
   return (
     <div className="sl">
@@ -208,7 +232,31 @@ export function DevSoundPage() {
           </>
         )}
 
-        {radio ? (
+        {breath && (
+          <>
+            <h2>Who is out of breath</h2>
+            <div className="sl__list" role="radiogroup" aria-label="Who is out of breath">
+              {RUNNERS.map(([id, label]) => (
+                <label key={id}>
+                  <input
+                    type="radio"
+                    name="runner"
+                    checked={runner === id}
+                    onChange={() => choose({ runner: id })}
+                    data-testid={`lab-runner-${id}`}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="sl__small">
+              Real recordings. Sprints for {STAMINA.sprintSeconds} s until empty, then stands still,
+              over and over.
+            </p>
+          </>
+        )}
+
+        {radio && (
           <>
             <h2>Battery</h2>
             <label className="sl__range">
@@ -229,7 +277,9 @@ export function DevSoundPage() {
               {RADIO.breakUpSeconds} seconds.
             </p>
           </>
-        ) : (
+        )}
+
+        {!placeless && (
           <>
             <h2>What happens</h2>
             <div className="sl__list" role="radiogroup" aria-label="What happens">
@@ -289,6 +339,19 @@ export function DevSoundPage() {
                 {RADIO.lowSeconds} s, breaks up under {RADIO.breakUpSeconds} s and is dead at 0.
               </span>
             </>
+          ) : placeless ? (
+            <>
+              <strong>
+                {!reading?.resting
+                  ? 'Sprinting'
+                  : reading.stamina.exhausted
+                    ? 'Out of breath'
+                    : 'Recovering'}
+              </strong>{' '}
+              <span>
+                Hardly there at first, heaviest right after running empty, then slower and softer.
+              </span>
+            </>
           ) : scene === 'manual' ? (
             <strong>By hand</strong>
           ) : (
@@ -298,15 +361,17 @@ export function DevSoundPage() {
             </>
           )}
         </div>
-        {radio ? (
+        {placeless ? (
           <div className="sl__battery" aria-hidden="true">
-            <Icon name="radio" size={90} />
+            <Icon name={radio ? 'radio' : 'user'} size={90} />
             <span>
               <span
-                style={{
-                  transform: `scaleX(${(reading?.battery ?? RADIO.batterySeconds) / RADIO.batterySeconds})`,
-                }}
-                data-low={(reading?.battery ?? RADIO.batterySeconds) <= RADIO.lowSeconds}
+                style={{ transform: `scaleX(${bar})` }}
+                data-low={
+                  radio
+                    ? (reading?.battery ?? RADIO.batterySeconds) <= RADIO.lowSeconds
+                    : reading?.stamina.exhausted
+                }
               />
             </span>
           </div>
@@ -336,7 +401,7 @@ export function DevSoundPage() {
             </div>
           ))}
         </div>
-        {!radio && (
+        {!placeless && (
           <dl className="sl__facts" data-testid="lab-facts">
             <Fact
               label="Distance"

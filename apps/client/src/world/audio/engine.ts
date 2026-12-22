@@ -1,11 +1,12 @@
 import { roomAt, ROOMS, SOUND, type Point3, type Reach } from '@deadair/shared';
 import { glide, graph, SpatialEmitter } from './graph';
+import { anyRecording, loadRecordings } from './recordings';
 
 /**
- * Every sound effect of the game is synthesised here with Web Audio: no samples, so there is
- * nothing to license or download. Looping machines that the scene steers every frame, and
- * one-shot effects. Everything with a place plays through a SpatialEmitter, so walls, doors
- * and rooms treat a footstep the same way as a generator.
+ * Every sound effect of the game except breathing (breath.ts): looping machines that the scene
+ * steers every frame, and one-shot effects. They are synthesised here with Web Audio, apart from
+ * the few recordings. Everything with a place plays through a SpatialEmitter, so walls, doors and
+ * rooms treat a footstep the same way as a generator.
  */
 
 export type StepSurface = 'concrete' | 'metal' | 'water';
@@ -51,6 +52,7 @@ class AudioEngine {
     this.plain.connect(new GainNode(context, { gain: 0.5 })).connect(wet);
     this.buildLoops(context);
     this.buildMusic(context);
+    void loadRecordings(context);
   }
 
   get running(): boolean {
@@ -372,6 +374,19 @@ class AudioEngine {
     source.stop(start + seconds + 0.02);
   }
 
+  /** One of the recordings with this name, every time a little higher or lower. */
+  private sample(at: Spot | null, name: string, volume: number) {
+    const buffer = anyRecording(name);
+    const out = buffer && this.output(at, buffer.duration);
+    if (!out || !this.context) return;
+    const source = new AudioBufferSourceNode(this.context, {
+      buffer,
+      playbackRate: 0.96 + Math.random() * 0.08,
+    });
+    source.connect(new GainNode(this.context, { gain: volume })).connect(out);
+    source.start();
+  }
+
   private thud(at: Spot | null, frequency = 70, volume = 0.6, delay = 0) {
     this.tone(at, frequency, 0.28, volume, 'sine', 0.45, delay);
     this.burst(at, 'lowpass', 420, 0.16, volume * 0.6, { delay });
@@ -404,26 +419,10 @@ class AudioEngine {
     }
   }
 
-  /**
-   * One breath in or out. `effort` 0…1. `at` is the middle of whoever breathes; null is this
-   * player's own breath, without a place.
-   */
-  breath(at: Point3 | null, effort: number, inhale: boolean, seconds: number) {
-    const p = at && { x: at.x, y: at.y + 0.7, z: at.z, reach: SOUND.breath };
-    const v = (0.03 + 0.3 * effort * effort) * (0.85 + Math.random() * 0.3) * (at ? 1.6 : 1);
-    if (inhale) {
-      this.burst(p, 'bandpass', 1500, seconds * 0.9, v * 0.6, {
-        q: 1.3,
-        slide: 1.5,
-        attack: seconds * 0.45,
-      });
-      return;
-    }
-    this.burst(p, 'bandpass', 1150, seconds, v, { q: 1, slide: 0.5, attack: seconds * 0.2 });
-    // Panting comes from the chest.
-    if (effort > 0.6) {
-      this.burst(p, 'bandpass', 430, seconds * 0.8, v * 0.8, { q: 2.5, attack: seconds * 0.15 });
-    }
+  /** The button of a flashlight: ours, or the one of a team mate standing at `at`. */
+  torchClick(at: Point3 | null = null) {
+    if (at) this.sample({ x: at.x, y: at.y, z: at.z, reach: SOUND.click }, 'torch-click', 0.5);
+    else this.sample(null, 'torch-click', 0.22);
   }
 
   switchClunk(at: Point3) {

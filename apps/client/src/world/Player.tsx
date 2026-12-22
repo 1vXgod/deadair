@@ -89,6 +89,7 @@ export function Player({
   const breathing = useRef(new Breathing());
   const bobAmount = useRef(0);
   const dip = useRef(0);
+  useEffect(() => () => breathing.current.stop(), []);
   const look = useRef({ sensitivity: mouseSensitivity, active });
   useEffect(() => {
     look.current = { sensitivity: mouseSensitivity, active };
@@ -183,9 +184,12 @@ export function Player({
       delta,
     );
     if (moving) wish.normalize().multiplyScalar(pace.current * drag);
-    if (!cinematic) {
-      breathing.current.update(delta, myStamina.level, myStamina.exhausted, null);
-    }
+    const { level, exhausted } = myStamina;
+    breathing.current.update(
+      delta,
+      cinematic ? null : { level, exhausted, running: sprinting },
+      null,
+    );
 
     const blend = 1 - Math.exp(-ACCELERATION * delta);
     v.x += (wish.x - v.x) * blend;

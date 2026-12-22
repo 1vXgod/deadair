@@ -42,7 +42,9 @@ import {
   type SwitchColor,
   type WorldEffect,
 } from '@deadair/shared';
+import { Flashlights } from './flashlights.js';
 import { TeamRadio } from './radio.js';
+import { ChargingStations } from './stations.js';
 
 export interface RoundPlayer {
   /** Session id: one connection. */
@@ -104,6 +106,8 @@ export class FacilityRound {
   };
 
   readonly radio: TeamRadio;
+  readonly flashlights: Flashlights;
+  readonly stations: ChargingStations;
 
   /** Secret: only sent to players who read the document. */
   private sequence: SwitchColor[] = [];
@@ -122,6 +126,11 @@ export class FacilityRound {
   constructor(private readonly options: RoundOptions) {
     this.random = options.random ?? Math.random;
     this.radio = new TeamRadio(this.view, options.events);
+    this.flashlights = new Flashlights(this.view, options.events);
+    this.stations = new ChargingStations(this.view, options.events, {
+      radio: this.radio,
+      flashlight: this.flashlights,
+    });
   }
 
   /** For tests and server logs only; never put this in synced state. */
@@ -155,7 +164,9 @@ export class FacilityRound {
     v.lossReason = 'none';
     v.duration = 0;
     for (const id of DOOR_IDS) v.doors[id] = 'closed';
-    this.radio.start(level, this.random);
+    this.radio.start();
+    this.flashlights.start();
+    this.stations.start(level, this.random);
     this.sequence = this.createSequence();
     this.entered = [];
     this.setPumpControls(null, null);
@@ -176,6 +187,7 @@ export class FacilityRound {
     this.view.timeLeft = this.view.roundSeconds;
     this.view.fuseHolder = '';
     this.view.radioSpeaker = '';
+    this.flashlights.stop();
     if (this.view.fuse === 'carried') this.view.fuse = 'world';
     return true;
   }
@@ -250,7 +262,8 @@ export class FacilityRound {
   /** Call before removing a player, or when they disconnect: nothing leaves with them. */
   release(playerId: string): void {
     this.drop(playerId);
-    this.radio.leave(playerId);
+    this.radio.release(playerId);
+    this.stations.leave(playerId);
     if (this.valve?.by === playerId || this.panel?.by === playerId) {
       this.setPumpControls(
         this.valve?.by === playerId ? null : this.valve,
@@ -275,7 +288,9 @@ export class FacilityRound {
     this.tickDoors(now);
     this.tickWater(elapsed);
     this.tickIncidents(now);
-    this.radio.tick(elapsed, this.options.players());
+    for (const part of [this.radio, this.flashlights, this.stations]) {
+      part.tick(elapsed, this.options.players());
+    }
 
     const left = v.roundSeconds - (now - this.startedAt) / 1000;
     v.timeLeft = Math.max(0, Math.ceil(left));
@@ -517,6 +532,7 @@ export class FacilityRound {
     v.phase = phase;
     v.lossReason = reason;
     v.radioSpeaker = '';
+    this.flashlights.stop();
     v.duration = Math.min(v.roundSeconds, Math.round((now - this.startedAt) / 1000));
     if (v.fuse === 'carried') {
       v.fuse = 'world';

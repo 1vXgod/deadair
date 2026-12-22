@@ -60,6 +60,27 @@ function topSpeed(track: Sample[], from: number, to: number): number {
   return top;
 }
 
+interface Breath {
+  id: string;
+  own: boolean;
+  volume: number;
+  reached: number;
+}
+/** Every breath this page has played. */
+const breaths = (page: Page) =>
+  page.evaluate(
+    async (file) => ((await import(file)) as { breathLog: Breath[] }).breathLog,
+    '/src/world/audio/breath.ts',
+  );
+
+/** In, out, in, out, and never the same recording twice in a row. */
+function expectNatural(list: Breath[]) {
+  for (const [i, { id }] of list.entries()) {
+    expect(id).toContain(i % 2 === 0 ? '-in-' : '-out-');
+    if (i >= 2) expect(id).not.toBe(list[i - 2]!.id);
+  }
+}
+
 test('sprinting is limited, runs out smoothly, and the other player notices', async ({
   browser,
   request,
@@ -130,4 +151,16 @@ test('sprinting is limited, runs out smoothly, and the other player notices', as
   // Standing still brings it back, and then the bar goes away.
   await expect(bar).toHaveAttribute('data-shown', 'false', { timeout: 15_000 });
   await expect.poll(async () => (await seen()).stamina, { timeout: 5_000 }).toBe(1);
+
+  // Both hear the runner breathe: it builds up, and it has calmed down by now.
+  const own = await breaths(first.page);
+  expectNatural(own);
+  expect(own.every((b) => b.own)).toBe(true);
+  const loudest = Math.max(...own.map((b) => b.volume));
+  expect(own[0]!.volume).toBeLessThan(loudest / 5);
+  expect(own.at(-1)!.volume).toBeLessThan(loudest / 3);
+  const others = await breaths(other.page);
+  expectNatural(others);
+  expect(others.every((b) => !b.own)).toBe(true);
+  expect(Math.max(...others.map((b) => b.volume * b.reached))).toBeGreaterThan(0.05);
 });

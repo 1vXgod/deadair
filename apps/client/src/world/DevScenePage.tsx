@@ -1,15 +1,59 @@
 import { GRAPHICS_QUALITIES, type GraphicsQuality } from '@deadair/shared';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
-import { Suspense, use, useMemo } from 'react';
+import { Suspense, use, useEffect, useMemo, useRef } from 'react';
+import { Vector3 } from 'three';
+import { create } from 'zustand';
 import { RENDERER } from './renderer';
 import { PostFX } from './effects/PostFX';
 import { loadDisplayFont } from './facility/decals';
 import { Facility } from './facility/Facility';
 import { IDLE_VIEW, useGameStore, worldFx } from './game-store';
+import { Torches } from './Hands';
+import { helmetColor } from './helmet';
+import { livePoses, type TorchPose } from './net/live-poses';
+import { useTorchStore } from './net/torch-store';
 import { QUALITY_PRESETS } from './quality';
+import { Worker, type WorkerPose } from './Worker';
 
 const fontReady = loadDisplayFont();
+
+/** A team mate to look at: feet, facing (0 = +z), metres per second, flashlight. */
+interface Mate {
+  position: [number, number, number];
+  yaw: number;
+  speed: number;
+  torch: boolean;
+  carrying?: boolean;
+}
+const useMate = create<{ mate: Mate | null }>(() => ({ mate: null }));
+
+function DevMate({ position, yaw, speed, torch, carrying }: Mate) {
+  const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
+  const beam = useRef<TorchPose>({ glow: 0, position: new Vector3(), direction: new Vector3() });
+  useEffect(() => {
+    pose.current = { speed, state: speed > 5 ? 'run' : speed > 0 ? 'walk' : 'idle' };
+    beam.current.glow = torch ? 1 : 0;
+    livePoses.torches.set('mate', beam.current);
+    return () => void livePoses.torches.delete('mate');
+  }, [speed, torch]);
+  return (
+    <group position={position} rotation={[0, yaw, 0]}>
+      <Worker
+        color={helmetColor('mate')}
+        pose={pose}
+        carrying={carrying}
+        torch={torch}
+        beam={beam}
+      />
+    </group>
+  );
+}
+
+function Mates() {
+  const mate = useMate((s) => s.mate);
+  return mate && <DevMate {...mate} />;
+}
 
 function Probe() {
   const camera = useThree((s) => s.camera);
@@ -30,6 +74,8 @@ function Probe() {
         camera.lookAt(tx, ty, tz);
       },
       store: useGameStore,
+      torch: useTorchStore,
+      mate: useMate,
       fx: worldFx,
       idle: IDLE_VIEW,
     };
@@ -60,6 +106,8 @@ export function DevScenePage() {
           <Physics paused>
             <Facility preset={preset} />
           </Physics>
+          <Torches mates={preset.mateTorches} calm={false} />
+          <Mates />
           <Probe />
           {preset.bloom && <PostFX preset={preset} />}
         </Suspense>

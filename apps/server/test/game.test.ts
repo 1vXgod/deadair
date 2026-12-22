@@ -1,4 +1,4 @@
-import { GAME_MESSAGES } from '@deadair/shared';
+import { DEVICES, GAME_MESSAGES } from '@deadair/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Bot, leaveAll, start, team, type GameFields } from './game-bot.js';
 import { createTestContext, type TestContext } from './helpers.js';
@@ -111,9 +111,48 @@ describe('talking during a round', () => {
     const { round } = serverRoom(room.id);
     await waitFor(() => b.game.stations.length === round.view.stations.length);
     expect([...b.game.stations].map((s) => s.spot)).toEqual(round.view.stations.map((s) => s.spot));
-    // Nobody walks there in this test, so the radio's own clock stands still.
-    round.radio.tick = () => {};
+    // Nobody walks there in this test, so the stations' own clock stands still.
+    round.stations.tick = () => {};
     round.view.stations[1]!.user = a.id;
+    round.view.stations[1]!.device = 'flashlight';
     await waitFor(() => b.game.stations[1]?.user === a.id);
+    expect(DEVICES[b.game.stations[1]!.device]).toBe('flashlight');
+  });
+});
+
+describe('flashlights', () => {
+  it('shows everyone who has one on, and counts the battery itself', async () => {
+    const { room, bots } = await team(ctx, endpoint, 2);
+    const [a, b] = bots as [Bot, Bot];
+    const seen = () => playerOf(b.joined, a.joined)!;
+    a.send(GAME_MESSAGES.flashlight, { on: true }); // not in the lobby
+    await start(bots);
+    expect(seen().flashlight).toBe(false);
+    a.send(GAME_MESSAGES.flashlight, { on: true });
+    await waitFor(() => seen().flashlight);
+    await waitFor(() => seen().lightBattery < 100, 5000, 'battery drains');
+    expect(playerOf(b.joined, b.joined)).toMatchObject({ flashlight: false, lightBattery: 100 });
+    a.send(GAME_MESSAGES.flashlight, { on: false });
+    await waitFor(() => !seen().flashlight);
+    const left = seen().lightBattery;
+    await sleep(2500);
+    expect(seen().lightBattery).toBe(left);
+
+    // Empty: the client may ask as often as it likes.
+    a.send(GAME_MESSAGES.flashlight, { on: true });
+    await waitFor(() => seen().flashlight);
+    serverRoom(room.id).round.flashlights.batteries.drain(seen(), 1000);
+    await waitFor(() => !seen().flashlight && seen().lightBattery === 0);
+    await waitFor(() => a.notices.includes('flashlight.empty'));
+    a.send(GAME_MESSAGES.flashlight, { on: true });
+    await waitFor(() => a.notices.filter((n) => n === 'flashlight.empty').length === 2);
+    expect(seen().flashlight).toBe(false);
+
+    // No station here, so nothing to choose; and only the two devices exist.
+    a.send(GAME_MESSAGES.charge, { device: 'flashlight' });
+    a.send(GAME_MESSAGES.charge, { device: 'fuse' });
+    await waitFor(() => a.joined.errors.includes('invalid'));
+    expect([...b.game.stations].every((s) => s.user === '')).toBe(true);
+    expect(seen().lightBattery).toBe(0);
   });
 });
