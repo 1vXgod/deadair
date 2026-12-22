@@ -4,27 +4,35 @@ What gets built next, in order. Work stops after every milestone so it can be pl
 milestone is committed and pushed. Balance values live in one file:
 `packages/shared/src/game/balance.ts`.
 
-| #   | Milestone                                                                                               | State   |
-| --- | ------------------------------------------------------------------------------------------------------- | ------- |
-| 1   | Radio as the only way to talk, 3D sound                                                                 | Done    |
-| 1b  | Limited sprint, straight after milestone 1                                                              | Done    |
-| 1c  | Fixes: real breathing, flashlight with its own battery                                                  | Done    |
-| 2   | Teamwork test: two sectors, one staircase, three split tasks, puzzles, one computer, one injured worker | Planned |
-| 3   | Infected workers, tools, downed players, all injured workers                                            | Planned |
-| 4   | The full map: six sectors on two floors and a basement                                                  | Planned |
-| 5   | Levels: one facility that gets worse                                                                    | Planned |
+| #   | Milestone                                                                                  | State                              |
+| --- | ------------------------------------------------------------------------------------------ | ---------------------------------- |
+| 1   | Radio as the only way to talk, 3D sound                                                    | Done                               |
+| 1b  | Limited sprint, straight after milestone 1                                                 | Done                               |
+| 1c  | Fixes: real breathing, flashlight with its own battery                                     | Done                               |
+| 2a  | Two floors, one staircase, sector names and signs                                          | Done                               |
+| 2b  | Teamwork test: three split tasks, puzzles, one computer, one injured worker, practice mode | Next, once the owner has tested 2a |
+| 3   | Infected workers, tools, downed players, all injured workers                               | Planned                            |
+| 4   | The full map: six sectors on two floors and a basement                                     | Planned                            |
+| 5   | Levels: one facility that gets worse                                                       | Planned                            |
 
-**Before milestone 2 starts, the owner approves** the sector plan, 5 example split tasks and 3 example
-puzzles with full solutions: [MILESTONE-2.md](MILESTONE-2.md).
+The owner has approved the sector plan, 5 split tasks and 3 puzzles for milestone 2:
+[MILESTONE-2.md](MILESTONE-2.md).
 
 ## Rules for every milestone
 
 - **Players:** 3 to 8, best with 4 to 6. Tasks and enemies scale with the number of players. If
   someone drops out during a round, the round goes on.
-- **No solo versions** of tasks and no solo self-revive. Learning alone happens in a separate
-  practice mode, testing alone in a development mode with bots. Both come with milestone 2; until
-  then rounds still start with fewer than 3 players. The one exception comes with the levels: when
-  teammates were lost, the next level must be possible for whoever is left, even for one survivor.
+- **No solo versions** of tasks and no solo self-revive, with one exception: tasks 2 and 5 need two
+  players at the same moment. If deaths or disconnects leave only one player, these two switch to a slower
+  version for one, such as a lever that stays locked for 30 to 40 seconds. So a level can always be
+  completed, even by one survivor.
+- Learning alone happens in a separate practice mode, testing alone in a development mode with bots. Both
+  come with milestone 2b; until then rounds still start with fewer than 3 players.
+- **Colours never stand alone.** In every puzzle each colour also has a symbol or a label, for colour-blind
+  players and dark rooms.
+- **Names:** every sector has a letter and a colour of its own: A Control, B Power, C Water, D Medical,
+  E Storage, F Labs. The number behind the letter is the floor: 0 basement, 1 lower, 2 upper. Levels are
+  numbered 1 to 5 and always called "level".
 - **Every task is possible without the radio** by walking to the clue. That is only slower and more
   dangerous.
 - **Losing** sends the team back to level 1, with everything different.
@@ -87,12 +95,13 @@ A small change, done straight after milestone 1.
 - The map crossing time and the lift's arrival time, worked out again with limited sprint. A player in
   the farthest sector reaches the lift if they leave at once, even when out of breath:
 
-| Way                                | Length | Sprint key held | Out of breath at the start | Only walking |
-| ---------------------------------- | ------ | --------------- | -------------------------- | ------------ |
-| Today's map, control to generator  | 66 m   | 13 s            | 15 s                       | 17 s         |
-| Today's map, farthest room to lift | 41 m   | 7 s             | 10 s                       | 10 s         |
-| Full map, longest way (at most)    | 400 m  | 88 s            | 90 s                       | 100 s        |
-| Full map, longest way to the lift  | 230 m  | 49 s            | 53 s                       | 58 s         |
+| Way                               | Length | Sprint key held | Out of breath at the start | Only walking |
+| --------------------------------- | ------ | --------------- | -------------------------- | ------------ |
+| First map, control to generator   | 66 m   | 13 s            | 15 s                       | 17 s         |
+| First map, farthest room to lift  | 41 m   | 7 s             | 10 s                       | 10 s         |
+| Two floors (2a), farthest to lift | 96 m   | 19 s            | 22 s                       | 24 s         |
+| Full map, longest way (at most)   | 400 m  | 88 s            | 90 s                       | 100 s        |
+| Full map, longest way to the lift | 230 m  | 49 s            | 53 s                       | 58 s         |
 
 So the lift keeps its 60 seconds, plus 15 seconds with open doors for detours and shut doors. The two
 lengths for the full map are upper limits for milestone 4; a test checks them against the speeds. The
@@ -126,8 +135,8 @@ The details, with the map, the tasks and the puzzles, are in [MILESTONE-2.md](MI
 
 ### One staircase
 
-Two floors are joined by one staircase, to test movement, sound and connection quality early. The rules
-are under Stairs and floors in milestone 4.
+Built as part 2a. Two floors are joined by one staircase, to test movement, sound and connection quality
+early. The rules are under Stairs and floors in milestone 4.
 
 ### Split tasks
 
@@ -182,8 +191,8 @@ First version in milestone 2: **one working computer with one hidden clue and on
 
 ### Injured worker, first version
 
-One worker who can answer two questions: a clue for a task, and a shortcut. Everything else about injured
-workers follows in milestone 3, where the rules are.
+One worker who can answer two questions: a clue for a task, and a shortcut. He calls for help, so players
+can find him. Everything else about injured workers follows in milestone 3, where the rules are.
 
 ## 3 Infected and injured workers
 
@@ -193,8 +202,8 @@ workers follows in milestone 3, where the rules are.
   They find real paths around walls and doors.
 - States: wander, investigate, chase, attack, stunned, dead. They start in other places every round.
 - They use stairs. The heavy type is slow on them.
-- They hear running, tools, generators, charging stations, and radios at either end: whoever talks and
-  whoever listens. Louder carries further.
+- They hear running, tools, generators, charging stations, shots, injured workers calling for help, and
+  radios at either end: whoever talks and whoever listens. Louder carries further.
 - They attack players, interrupt repairs, and damage or switch off systems. They can down and kill
   players.
 - Each has a clear warning sound and a weakness that can be found in its own sector.
@@ -213,26 +222,31 @@ harder mainly through new behaviour and combinations of tasks, with only a littl
 
 ### Players against them
 
-- Limited tools: melee, flare, stun tool, and traps with doors, steam and electricity. Ammunition and
-  charges for tools are scarce.
+- Limited tools: melee, what the workbenches make, and traps with doors, steam and electricity. Ammunition
+  and charges for tools are scarce.
 - Teammates revive downed players. If everyone is down, the round is lost.
 - Dead players watch their living teammates until the round is over. They can't use the radio, ping
   or affect the game, and talk only to other spectators.
 
-### Handgun and workbenches (rules still open)
+### Handgun and workbenches
 
-The owner wants a handgun that players craft at workbenches. The rules have not been decided. A proposal
-that fits the rest (scarce ammunition, noise attracts enemies):
-
-- A workbench in Power (workshop) and in Storage (tool cage). Building takes 20 seconds, is loud and
-  needs power in the sector.
-- Three parts, lying in three different sectors, in other places every round. One handgun per level.
-- It comes with 6 shots, and a few more can be found. A shot stuns a basic infected, three put it down.
-  Every shot is heard across the whole sector.
-- The server knows the parts, the shots and the hits.
+- **Four parts:** frame, barrel, slide and magazine. They are hidden in different sectors, in random places.
+  Computers and injured workers can give clues.
+- One part per player, dropped on death.
+- Fitted together at a workbench in about 10 seconds. No crafting grid, and the game doesn't pause.
+- One gun per level for up to 4 players, two for 5 to 8. It can be handed over, and only reaches the next
+  level if somebody carries it into the lift.
+- 6 to 8 bullets per level, found separately. Shots are loud and attract enemies.
+- Basic infected die after 2 to 3 hits. Stronger types need their weakness first, and the gun alone can't
+  kill the boss.
+- **Optional:** every level must be possible without it.
+- Workbenches also make a flare, a stun baton, a door barricade and a noise lure, from 2 parts each.
+- The server decides about parts, bullets and hits.
 
 ### Injured workers
 
+- They call for help, so players can find them. The calls attract enemies.
+- They can't be carried and don't turn into infected.
 - 1 to 3 per level in random places. His life timer, about 90 seconds, starts when a player first comes
   near. Workers nobody found never cost time.
 - **Ask or save, never both.** Once he has been asked anything, he can't be saved.
@@ -290,7 +304,7 @@ that fits the rest (scarce ammunition, noise attracts enemies):
 - During the lift ride the players vote between 2 routes for the next level. They have 20 seconds. A
   tie is decided at random.
 - Each route is a modifier on the same map, with one clear risk and one clear reward: flooded,
-  blackout, toxic gas, more infected, or short on time.
+  blackout, gas, more infected, or less time.
 - Voice is free during the ride, so the team can discuss it. The radio is not needed.
 - Level 5 is always the same final level: there is no vote before it.
 - The server checks that every route it offers can be completed.

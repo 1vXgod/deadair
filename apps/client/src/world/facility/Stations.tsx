@@ -1,6 +1,7 @@
 import { STATION_SPOTS, stationsPowered } from '@deadair/shared';
 import { useEffect, useMemo } from 'react';
 import { PlaneGeometry } from 'three';
+import { translate, useLanguage } from '../../i18n';
 import { useGameStore } from '../game-store';
 import { chargeOf } from '../net/charge';
 import { decalMaterial, type Decal } from './decals';
@@ -10,8 +11,7 @@ import { Model } from './Model';
 import { buildHandset, buildStation, buildStationLight } from './radio-models';
 import { buildTorch } from './torch-model';
 
-const SIGN: Decal = {
-  text: 'CHARGING STATION',
+const SIGN: Omit<Decal, 'text'> = {
   position: [0, 0.58, 0.03],
   turn: 0,
   size: [1.1, 0.2],
@@ -62,10 +62,14 @@ function Station({ index }: { index: number }) {
 /** The charging stations of this round, wherever the server put them. */
 export function Stations() {
   const spots = useGameStore((s) => s.view.stations.map((station) => station.spot).join());
-  const sign = useMemo(
-    () => ({ geometry: new PlaneGeometry(...SIGN.size), material: decalMaterial(SIGN, 60) }),
-    [],
-  );
+  const language = useLanguage();
+  const sign = useMemo(() => {
+    const text = translate(language, 'sign.station').toUpperCase();
+    return {
+      geometry: new PlaneGeometry(...SIGN.size),
+      material: decalMaterial({ ...SIGN, text }, 60),
+    };
+  }, [language]);
   useEffect(
     () => () => {
       sign.geometry.dispose();

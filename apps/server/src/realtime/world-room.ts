@@ -3,6 +3,7 @@ import {
   chargeMessageSchema,
   chatMessageSchema,
   dequantizePosition,
+  dequantizeYaw,
   emptyMessageSchema,
   flashlightMessageSchema,
   GAME_EVENTS,
@@ -394,13 +395,14 @@ export function createWorldRoom(deps: WorldRoomDeps) {
         y: dequantizePosition(move.y),
         z: dequantizePosition(move.z),
       };
+      const heavy = this.round.carriesHeavy(client.sessionId);
       const result = validateMove(
         member.track,
         next,
         move.state,
         now,
-        (from, to) => facilityMoveError(this.round, from, to),
-        this.round.carriesHeavy(client.sessionId),
+        (from, to) => facilityMoveError(this.round, from, to, heavy),
+        heavy,
       );
       if (!result.ok) {
         const p = member.track.position;
@@ -599,8 +601,9 @@ export function createWorldRoom(deps: WorldRoomDeps) {
       const player = this.state.players.get(id);
       const member = this.members.get(id);
       if (!player || !member) return undefined;
-      const { userId, connected } = player;
-      return { id, userId, position: member.track.position, connected };
+      const { userId, connected, yaw } = player;
+      const { position } = member.track;
+      return { id, userId, position, facing: dequantizeYaw(yaw), connected };
     }
 
     private *roundPlayers(): Iterable<RoundPlayer> {

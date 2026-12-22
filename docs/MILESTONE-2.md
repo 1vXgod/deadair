@@ -1,8 +1,8 @@
 # Milestone 2: sector plan, split tasks and puzzles
 
-What the owner approves before milestone 2 is built. **Nothing in here is built yet.** The rules behind it
-are in [PLAN.md](PLAN.md). Values marked _proposal_ were not given by the owner. They all go into
-`packages/shared/src/game/balance.ts` and are easy to change.
+Approved by the owner on 22 December 2026. **Part 2a, the two floors and the staircase, is built.** Part 2b,
+the teamwork, starts once the owner has tested 2a. The rules behind it are in [PLAN.md](PLAN.md). All values go
+into `packages/shared/src/game/balance.ts` and are easy to change.
 
 1. [Sector plan](#1-sector-plan)
 2. [Five split tasks](#2-five-split-tasks)
@@ -13,28 +13,31 @@ are in [PLAN.md](PLAN.md). Values marked _proposal_ were not given by the owner.
 
 ## 1 Sector plan
 
-![Plan of the upper floor B2, the lower floor B3 and the basement B4](sector-plan.svg)
+![Plan of the upper floor, the lower floor and the basement](sector-plan.svg)
 
-The lift hall in the middle stays as it is today and gets a balcony one floor up. Six sectors lie around
-it.
+Every sector has a letter and a colour, every floor a number: 0 basement, 1 lower floor, 2 upper floor.
+Together they are the name on every sign: "B2 - Power, upper floor".
 
-| Sector  | Floors                     | Look                             | Landmark                                               | Rooms                                                                                                            |
-| ------- | -------------------------- | -------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Power   | B3 and B2                  | Warm yellow light, copper, cable | Generator G-01, two floors high                        | Generator hall, transformer room, battery room, workshop. Upstairs: relay gallery, switch room, shift office     |
-| Water   | B3 and basement B4         | Wet blue-green tiles, pipes      | Two big filter tanks                                   | Filter hall, treatment, valve gallery, pump office. Basement: pump pit, cistern                                  |
-| Storage | B3, its hall 2 floors high | Orange lamps, high racks         | Bridge crane with a hanging container                  | High-bay hall, loading dock, cold store, tool cage. Upstairs only the crane bridge, which joins Medical and Labs |
-| Labs    | B3 and B2                  | White and violet, a lot of glass | Glass growth tank through both floors                  | Decontamination, wet lab, gas store. Upstairs: observation, dry lab, specimen archive                            |
-| Medical | B2                         | Mint tiles, white light          | The operating lamp, still switched on                  | Reception, X-ray room, ward, operating theatre, pharmacy                                                         |
-| Control | B2                         | Dark blue, glowing monitors      | Wall of screens, with a glass front over the lift hall | Control room, comms room, server room, archive                                                                   |
+The lift hall in the middle stays as it is today and gets a balcony one floor up. It belongs to no sector and
+has green signs without a letter. Six sectors lie around it.
+
+| Sector    | Colour     | Floors                    | Look                             | Landmark                                               | Rooms                                                                                                            |
+| --------- | ---------- | ------------------------- | -------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| A Control | Blue       | 2                         | Dark blue, glowing monitors      | Wall of screens, with a glass front over the lift hall | Control room, comms room, server room, archive                                                                   |
+| B Power   | Yellow     | 1 and 2                   | Warm yellow light, copper, cable | Generator G-01, two floors high                        | Generator hall, transformer room, battery room, workshop. Upstairs: relay gallery, switch room, shift office     |
+| C Water   | Light blue | 1 and 0                   | Wet blue-green tiles, pipes      | Two big filter tanks                                   | Filter hall, treatment, valve gallery, pump office. Basement: pump pit, cistern                                  |
+| D Medical | Green      | 2                         | Mint tiles, white light          | The operating lamp, still switched on                  | Reception, X-ray room, ward, operating theatre, pharmacy                                                         |
+| E Storage | Orange     | 1, its hall 2 floors high | Orange lamps, high racks         | Bridge crane with a hanging container                  | High-bay hall, loading dock, cold store, tool cage. Upstairs only the crane bridge, which joins Medical and Labs |
+| F Labs    | Pink       | 1 and 2                   | White and violet, a lot of glass | Glass growth tank through both floors                  | Decontamination, wet lab, gas store. Upstairs: observation, dry lab, specimen archive                            |
 
 ### Stairs, ladders and ducts
 
-| Staircase     | Where                       | Joins      | Character                        |
-| ------------- | --------------------------- | ---------- | -------------------------------- |
-| A Lift stairs | Right in front of the lift  | B3, B2     | Wide, steel                      |
-| B Power       | East end of Power           | B3, B2     | Metal, loud                      |
-| C Labs        | North-west corner of Labs   | B3, B2     | Concrete, closed in, the darkest |
-| D Water       | South, below the X-ray room | B4, B3, B2 | Concrete                         |
+| Staircase       | Where                       | Joins   | Character                        |
+| --------------- | --------------------------- | ------- | -------------------------------- |
+| S1 Lift stairs  | Right in front of the lift  | 1, 2    | Wide, steel                      |
+| S2 Power stairs | East end of Power           | 1, 2    | Metal, loud                      |
+| S3 Labs stairs  | North-west corner of Labs   | 1, 2    | Concrete, closed in, the darkest |
+| S4 Water stairs | South, below the X-ray room | 0, 1, 2 | Concrete                         |
 
 - **Ladders, always open:** L1 storage hall to crane bridge, L2 cistern to valve gallery (the second way out
   of the basement), L3 generator hall to relay gallery, L4 pump office to linen corridor.
@@ -53,15 +56,15 @@ and drop items to someone below.
 
 ### Rules for stairs and floors
 
-| What                  | Value (_proposal_ unless the owner gave it)                                                          |
+| What                  | Value                                                                                                |
 | --------------------- | ---------------------------------------------------------------------------------------------------- |
 | One floor             | 5 m high (basement 4.5 m), about 15 m of steps, about 4 seconds                                      |
 | Going up              | 15% slower; sprinting uses 1.5 times the stamina                                                     |
 | Carrying on stairs    | 30% slower. No ladders and no ducts with full hands                                                  |
 | Ladders, ducts        | 1.6 m/s and 1.8 m/s. The infected can't use them                                                     |
-| Falling               | Hurts from 3 m on: a few seconds of limping, and damage once there is health (milestone 3)           |
+| Falling               | Hurts from 3 m on: 4 seconds of limping, and damage once there is health (milestone 3)               |
 | Never outside the map | There is floor under every opening. Whoever still falls out is put back where they last stood safely |
-| Flood                 | The basement fills first, then B3. B2 always stays dry                                               |
+| Flood                 | The basement fills first, then the lower floor. The upper floor always stays dry                     |
 | Blackout              | Staircases become darker than the rooms                                                              |
 | Sound from above      | Dull and heavy, like steps on your ceiling                                                           |
 | Sound from below      | Thin, with an echo. Metal stairs carry half as far again as a normal floor                           |
@@ -78,9 +81,9 @@ other, including stairs. Opening doors comes on top, about a second each.
 | ------------------------------------------------------------ | ------ | --------------- | -------------------------- | ------- |
 | Longest way, shortcuts locked: battery room to loading dock  | 326 m  | 71 s            | 74 s                       | 82 s    |
 | Longest way, shortcuts open: specimen archive to pump office | 294 m  | 64 s            | 66 s                       | 73 s    |
-| To the lift from B3: cold store                              | 229 m  | 49 s            | 53 s                       | 57 s    |
-| To the lift from B2: specimen archive                        | 197 m  | 41 s            | 45 s                       | 49 s    |
-| To the lift from B4: cistern                                 | 144 m  | 31 s            | 33 s                       | 37 s    |
+| To the lift from the lower floor: cold store                 | 229 m  | 49 s            | 53 s                       | 57 s    |
+| To the lift from the upper floor: specimen archive           | 197 m  | 41 s            | 45 s                       | 49 s    |
+| To the lift from the basement: cistern                       | 144 m  | 31 s            | 33 s                       | 37 s    |
 | To the lift with the Lift stairs blocked: observation        | 256 m  | 57 s            | 60 s                       | 66 s    |
 | Carrying something from the cold store to the lift           | 229 m  |                 |                            | 57 s    |
 
@@ -92,7 +95,7 @@ other, including stairs. Opening doors comes on top, about a second each.
 
 Tasks 1 to 3 come with milestone 2, tasks 4 and 5 with the full map. In all of them the problem is in one
 sector and the answer in another. Without a radio every one can still be done by walking, only slower. With
-3 or 4 players two tasks run at once, with 5 to 8 players three (_proposal_).
+3 or 4 players two tasks run at once, with 5 to 8 players three.
 
 ### Task 1: Cold start (Power and Water)
 
@@ -116,6 +119,8 @@ sector and the answer in another. Without a radio every one can still be done by
   seconds: one the wheel, the other the pump switch below the gauge.
 - **On foot:** the needle stays where it is, so turn, walk up and look: 99 m, 20 to 25 seconds. For the last
   step both agree on a time. Both rooms have a wall clock.
+- **Only one player left:** the valve wheel gets a lever that locks it for 35 seconds. That is enough to run or
+  walk up to the pump switch (20 to 25 seconds) and hold it alone.
 - **Wrong,** if both hold at the wrong pressure: too high and a pipe bursts, loud, with 5% more water. Too low
   and the pumps stall, and both start again.
 - **New every round:** the range, where the needle starts, which way the wheel turns.
@@ -141,6 +146,8 @@ sector and the answer in another. Without a radio every one can still be done by
 - **Example:** blue 6 on a crate in Storage, red 2 on a gas bottle in Labs, white 9 on the wall of the pump
   pit, yellow 4 in the container on the crane. The shift plan says white, blue, yellow, red. The code is
   **9642**.
+- **Colours:** each colour also has its symbol, next to the digit and on the shift plan: blue circle, red
+  triangle, white diamond, yellow square.
 - **On foot:** collect the digits and take them along.
 - **Wrong:** an alarm, 15 seconds less on the clock, and the lock stays shut for 20 seconds.
 - **New every round:** digits, colours, places, and where the order is written.
@@ -153,14 +160,16 @@ sector and the answer in another. Without a radio every one can still be done by
   somebody has to hold it down while somebody else reads.
 - **By radio:** "Light off." "Reading." Then the code goes back to Control.
 - **On foot:** agree on a time by the wall clocks, then carry the code over: 184 m, 39 to 46 seconds.
+- **Only one player left:** a lever keeps the light off for 40 seconds. The way from Control takes about as
+  long, so this lever is at the entrance to Labs.
 - **Wrong:** the fans push the gas into the next room for 20 seconds.
 - **New every round:** the code, the wall, and which corridor is blocked.
 
 ## 3 Three puzzles with solutions
 
 All three have exactly one answer, checked with a small program. They use numbers, colours and symbols, and
-all sentences exist in English and Albanian. Every colour also has its own pattern, so nobody has to tell red
-from green. Players never receive an answer: the server only tells them whether they were right.
+all sentences exist in English and Albanian. Every colour also has its own symbol or label (red triangle, yellow
+square, blue circle, and so on), so nobody has to tell red from green. Players never receive an answer: the server only tells them whether they were right.
 
 ### Puzzle A: the manual and the machine
 
@@ -238,14 +247,18 @@ in between." That is the range for task 2: **62 to 68.**
 | Generator to pump office    | 72 m, 14 to 18 seconds  | the same               |
 | Farthest corner to the lift | 96 m, 19 to 24 seconds  | the same               |
 
-**Part 2a, first: two floors**
+**Part 2a: two floors (built)**
 
 - The generator hall becomes two floors high. New: relay gallery (a metal grate), switch room, shift office,
   the Power stairs, the pump office and the service shaft.
+- The service shaft is a ladder from the shift office to the pump office. Its hatch is bolted on the inside:
+  whoever climbs down opens it, and it stays open for that round. 2b adds a code lock on the outside.
 - Smooth stairs, sound between floors, falling, and the server's movement checks, all able to tell the floors
-  apart. Bots run up and down the stairs with a bad connection (150 ms delay, uneven, with short hangs).
-- This gets pushed on its own, so movement, sound and connection can be tried early. Work on 2b goes on
-  meanwhile, and anything wrong with the stairs is fixed first.
+  apart. Tested with bots, and with three browsers, one of them on a bad connection.
+- Signs at every doorway and staircase. Today's control room is on the lower floor, so it is A1 for now.
+- The fuse and the start-up sheet can already lie in the new rooms. Each switch colour has its symbol.
+- Pushed on its own, so movement, sound and connection can be tried early. Then work stops until the owner has
+  tested it.
 
 **Part 2b: teamwork**
 
@@ -255,11 +268,11 @@ in between." That is the range for task 2: **62 to 68.**
 - One computer, as in puzzle C.
 - One injured worker, in one of six places in Power or Water: a pump technician or an electrician. Two
   questions: one number for a task, or the code of the service shaft. Or save him with the medicine in the
-  same sector. +15 or -30 seconds, shown to everyone. The same clues exist elsewhere, so the round can be
-  completed if he dies.
-- A hint over the intercom after 3 minutes without progress. It costs 15 seconds (_proposal_).
-- Rounds need at least 3 players. **Practice mode** is for learning alone. _Proposal:_ no clock, no flood, and
-  a stand-in holds the second switch. **Development mode with bots** is for testing alone. _Proposal:_ bots
+  same sector. +15 or -30 seconds, shown to everyone. He calls for help, so players can find him. The same
+  clues exist elsewhere, so the round can be completed if he dies.
+- A hint over the intercom after 3 minutes without progress. It costs 15 seconds.
+- Rounds need at least 3 players. **Practice mode** is for learning alone: no clock, no flood, and
+  a stand-in holds the second switch. **Development mode with bots** is for testing alone: bots
   that walk, take the stairs, and hold a valve or a switch when told. It is not part of a public build.
 
 **Not yet:** enemies, health, the other sectors, more workers, and the lift with its countdown.
@@ -270,18 +283,15 @@ in between." That is the range for task 2: **62 to 68.**
   one is puzzle A.
 - **Pumps:** valve and switch are in the same room today. The switch moves upstairs to the switch room.
 - **One player alone** can start the pumps today, with a longer time window. That exception goes; practice
-  mode replaces it.
+  mode replaces it, and the slower version when only one player is left.
 - **Fewer than 3 players** can start a round today. From 2b on they can't.
 - **The lift** needs power and pumps today. From 2b on it also needs the relays. The switch in the control
   room stays.
-- **Round time:** 6 minutes today, 8 minutes as the new default (_proposal_), because there is more to do. The
+- **Round time:** 6 minutes today, 8 minutes as the new default, because there is more to do. The
   host can still choose.
 
 Nothing else is removed.
 
 ## 6 Open points
 
-- All values marked _proposal_ above.
-- Handgun and workbenches: the owner's rules are still missing. A proposal is in
-  [PLAN.md](PLAN.md#handgun-and-workbenches-rules-still-open). Needed before milestone 3, not now.
 - Level choices: which reward belongs to which risk. Needed before milestone 5.

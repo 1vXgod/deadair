@@ -5,7 +5,7 @@ import {
   stationCount,
   stationNear,
   stationsPowered,
-  wayRound,
+  walkingDistance,
   type Device,
   type GameView,
   type Station,
@@ -91,19 +91,21 @@ export class ChargingStations {
   }
 }
 
+/** For every pair of spots: in different rooms, and a long walk apart? */
+const farApart = STATION_SPOTS.map((from) =>
+  STATION_SPOTS.map((to) => {
+    if (from.room === to.room) return false;
+    return (walkingDistance(from, to) ?? 0) >= RADIO.stationsApart;
+  }),
+);
+
 /** Every way to place `count` stations: all in different rooms and a long walk apart. */
 export function stationSets(count: number): number[][] {
-  const farApart = (a: number, b: number) => {
-    const from = STATION_SPOTS[a]!;
-    const to = STATION_SPOTS[b]!;
-    const way = wayRound(from, to, new Set());
-    return from.room !== to.room && way !== null && way.length >= RADIO.stationsApart;
-  };
   let sets: number[][] = [[]];
   for (let n = 0; n < count; n++) {
     sets = sets.flatMap((set) =>
       STATION_SPOTS.flatMap((_, spot) =>
-        spot > (set.at(-1) ?? -1) && set.every((other) => farApart(other, spot))
+        spot > (set.at(-1) ?? -1) && set.every((other) => farApart[other]![spot]!)
           ? [[...set, spot]]
           : [],
       ),

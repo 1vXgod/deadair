@@ -127,6 +127,8 @@ export interface FacilityTextures {
   floor: SurfaceMaps;
   metal: SurfaceMaps;
   tread: SurfaceMaps;
+  /** Bars with gaps between them: the alpha channel is the pattern. */
+  grate: Texture;
   water: Texture;
   hazard: Texture;
   smoke: Texture;
@@ -264,6 +266,26 @@ function createTread(broad: Field, fine: Field): SurfaceMaps {
   };
 }
 
+function createGrate(broad: Field, fine: Field): Texture {
+  // 1 tile = 0.6 m: bearing bars every 5 cm, thinner cross bars every 10 cm.
+  const texture = toTexture((i, x, y) => {
+    const across = toGrid(y, SIZE / 6) < 4;
+    const v = (across ? 0.5 : 0.62) - smooth(0.5, 0.8, broad[i]!) * 0.22 + (fine[i]! - 0.5) * 0.3;
+    // Light catches one edge of every bar.
+    const edge = !across && (x % (SIZE / 12)) - 6 > 0 && (x % (SIZE / 12)) - 6 < 3 ? 0.14 : 0;
+    return [v + edge, (v + edge) * 0.985, (v + edge) * 0.95];
+  }, true);
+  const data = texture.image.data as Uint8Array;
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      const bar = 1 - smooth(6.5, 8.5, toGrid(x, SIZE / 12));
+      const cross = 1 - smooth(3, 5, toGrid(y, SIZE / 6));
+      data[(y * SIZE + x) * 4 + 3] = Math.max(bar, cross) * 255;
+    }
+  }
+  return texture;
+}
+
 function createHazard(broad: Field, fine: Field): Texture {
   return toTexture((i, x, y) => {
     const stripe = (x + y) % 256 < 128;
@@ -313,6 +335,7 @@ export function facilityTextures(): FacilityTextures {
     floor: createFloor(broad, fine, wet),
     metal: createMetal(broad, fine, streaks),
     tread: createTread(broad, fine),
+    grate: createGrate(broad, fine),
     water: normalFrom(waves, 7),
     hazard: createHazard(broad, fine),
     smoke: createSmoke(),

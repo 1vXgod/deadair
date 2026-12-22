@@ -72,11 +72,11 @@ export function Water() {
     <mesh
       ref={mesh}
       rotation={[-Math.PI / 2, 0, 0]}
-      position={[2, waterSurface.y, 11]}
+      position={[7.5, waterSurface.y, 11]}
       material={material}
       receiveShadow
     >
-      <planeGeometry args={[67, 55]} />
+      <planeGeometry args={[78, 55]} />
     </mesh>
   );
 }

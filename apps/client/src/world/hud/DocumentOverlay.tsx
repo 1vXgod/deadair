@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useT } from '../../i18n';
 import { useGameStore } from '../game-store';
+import { SwitchShape } from '../SwitchShape';
 
 /** The start-up sheet, held up to the eyes. The colours come from the server, for the reader only. */
 export function DocumentOverlay({ enabled }: { enabled: boolean }) {
@@ -37,7 +38,7 @@ export function DocumentOverlay({ enabled }: { enabled: boolean }) {
         <ol>
           {sequence.map((color, i) => (
             <li key={i} data-color={color}>
-              <span className={`gh-doc__chip gh-doc__chip--${color}`} />
+              <SwitchShape color={color} />
               {t(`game.color.${color}`)}
             </li>
           ))}

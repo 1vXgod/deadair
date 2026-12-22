@@ -5,6 +5,7 @@ import {
   CylinderGeometry,
   Euler,
   Matrix4,
+  PlaneGeometry,
   Quaternion,
   SphereGeometry,
   TorusGeometry,
@@ -18,7 +19,20 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * so a room with hundreds of parts still costs a handful of draw calls.
  */
 
-export type Surface = 'wall' | 'floor' | 'paint' | 'steel' | 'tread' | 'hazard' | 'dark' | 'glow';
+export type Surface =
+  | 'wall'
+  | 'floor'
+  | 'paint'
+  | 'steel'
+  | 'tread'
+  | 'hazard'
+  | 'dark'
+  | 'glow'
+  /** Open steel grating: see-through. */
+  | 'grate'
+  | 'glass';
+/** Light passes through these. */
+export const SEE_THROUGH: ReadonlySet<Surface> = new Set(['glow', 'grate', 'glass']);
 /** Metres covered by one repeat of each surface's texture. */
 const TILE: Record<Surface, number> = {
   wall: 4,
@@ -29,6 +43,8 @@ const TILE: Record<Surface, number> = {
   hazard: 1.2,
   dark: 2,
   glow: 1,
+  grate: 0.6,
+  glass: 1,
 };
 
 export type Vec = readonly [number, number, number];
@@ -187,6 +203,19 @@ export class Kit {
             : [r * 2, length, r * 2];
       this.solid(size, position);
     }
+  }
+
+  /** A flat sheet without thickness: lying, or standing along x or z. */
+  sheet(
+    surface: Surface,
+    tint: string,
+    [width, depth]: readonly [number, number],
+    position: Vec,
+    facing: 'up' | 'z' | 'x' = 'up',
+  ) {
+    const rotation: Vec =
+      facing === 'up' ? [-Math.PI / 2, 0, 0] : facing === 'x' ? [0, Math.PI / 2, 0] : [0, 0, 0];
+    this.add(surface, tint, new PlaneGeometry(width, depth), position, rotation);
   }
 
   ring(

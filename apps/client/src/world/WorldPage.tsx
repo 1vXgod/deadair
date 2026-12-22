@@ -17,7 +17,7 @@ import { AdaptiveResolution, CinematicCamera } from './cinematic';
 import { FrameCap } from './FrameCap';
 import { LOBBY_SHOTS } from './shots';
 import { PostFX } from './effects/PostFX';
-import { loadDisplayFont } from './facility/decals';
+import { loadDisplayFont } from './facility/paint';
 import { Facility } from './facility/Facility';
 import { useGameStore } from './game-store';
 import { useTargetStore } from './hand-stores';

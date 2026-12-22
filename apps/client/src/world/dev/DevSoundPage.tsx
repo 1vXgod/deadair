@@ -3,9 +3,11 @@ import {
   OPENINGS,
   RADIO,
   ROOM_IDS,
+  ROOM_PLACES,
   ROOMS,
   SOUND,
   STAMINA,
+  UPPER_FLOOR,
   type OpeningId,
 } from '@deadair/shared';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
@@ -14,7 +16,7 @@ import { Alert } from '../../components/Feedback';
 import { Icon } from '../../components/Icon';
 import { graph } from '../audio/graph';
 import './dev-sound.css';
-import { REACHES, SoundLab, type LabReading, type Runner, type Source } from './sound-lab';
+import { reachOf, SoundLab, type LabReading, type Runner, type Source } from './sound-lab';
 import { DRY, FLOODED, head, SOUND_SCENES, type SoundMoment } from './sound-scenes';
 
 const RECORD_SECONDS = 6;
@@ -38,6 +40,9 @@ const lab = new SoundLab();
 interface Manual {
   ear: [number, number];
   sound: [number, number];
+  /** On the upper floor, where there are two. */
+  earUp: boolean;
+  soundUp: boolean;
   turn: number;
   shut: ReadonlySet<OpeningId>;
   flooded: boolean;
@@ -45,6 +50,8 @@ interface Manual {
 const MANUAL: Manual = {
   ear: [6, 4],
   sound: [6, 1],
+  earUp: false,
+  soundUp: false,
   turn: 0,
   shut: new Set(['exit']),
   flooded: false,
@@ -156,7 +163,13 @@ export function DevSoundPage() {
     const from = now?.moment;
     return scene === 'manual' || !from
       ? {}
-      : { ear: [from.ear.x, from.ear.z], sound: [from.sound.x, from.sound.z], shut: from.shut };
+      : {
+          ear: [from.ear.x, from.ear.z],
+          sound: [from.sound.x, from.sound.z],
+          earUp: from.ear.y > UPPER_FLOOR,
+          soundUp: from.sound.y > UPPER_FLOOR,
+          shut: from.shut,
+        };
   };
   const current = now ? SOUND_SCENES[now.index] : undefined;
   const radio = source === 'radio';
@@ -315,6 +328,21 @@ export function DevSoundPage() {
               />
               <output>{manual.turn}°</output>
             </label>
+            {(
+              [
+                ['earUp', 'You are upstairs'],
+                ['soundUp', 'The sound is upstairs'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  checked={manual[key]}
+                  onChange={(e) => change({ ...held(), [key]: e.target.checked })}
+                />{' '}
+                {label}
+              </label>
+            ))}
             <label>
               <input
                 type="checkbox"
@@ -378,7 +406,7 @@ export function DevSoundPage() {
         ) : (
           <Plan
             moment={now?.moment ?? null}
-            reach={REACHES[source].silent}
+            reach={reachOf(source, now?.moment ?? null).silent}
             onMove={(who, at) => change({ ...held(), [who]: at })}
             onDoor={(id) => {
               const shut = new Set(now?.moment.shut ?? manual.shut);
@@ -419,6 +447,17 @@ export function DevSoundPage() {
               label="In between"
               value={reading?.heard && (reading.heard.clear ? 'nothing' : 'wall or door')}
             />
+            <Fact
+              label="Floor"
+              value={
+                reading?.heard &&
+                (reading.heard.above > 0.5
+                  ? 'above you'
+                  : reading.heard.above < -0.5
+                    ? 'below you'
+                    : 'yours')
+              }
+            />
             <Fact label="You are in a" value={reading && ROOM_SOUND[reading.room]} />
           </dl>
         )}
@@ -441,9 +480,9 @@ function locate(id: string, elapsed: number, manual: Manual) {
   if (id === 'manual') {
     return {
       moment: {
-        ear: head(...manual.ear),
+        ear: head(...manual.ear, manual.earUp ? UPPER_FLOOR : undefined),
         yaw: (-manual.turn * Math.PI) / 180,
-        sound: head(...manual.sound),
+        sound: head(...manual.sound, manual.soundUp ? UPPER_FLOOR : undefined),
         shut: manual.shut,
         waterY: manual.flooded ? FLOODED : DRY,
       },
@@ -463,9 +502,11 @@ function locate(id: string, elapsed: number, manual: Manual) {
   return { moment: scene.at(t), index, left: scene.seconds - t };
 }
 
-const VIEW = { x: -33, y: -18, w: 70, h: 58 };
+const VIEW = { x: -33, y: -18, w: 82, h: 58 };
+/** Downstairs first, so that what lies over it is drawn on top. */
+const PLAN_ROOMS = [...ROOM_IDS].sort((a, b) => ROOM_PLACES[a].floor - ROOM_PLACES[b].floor);
 
-/** The real floor plan, from above, north up. */
+/** The real floor plan, from above, north up. The upper floor is dashed. */
 function Plan({
   moment,
   reach,
@@ -500,19 +541,20 @@ function Plan({
       role="img"
       aria-label="Floor plan with you and the sound"
     >
-      {ROOM_IDS.map((id) => {
+      {PLAN_ROOMS.map((id) => {
         const r = ROOMS[id];
         const wet = moment !== null && moment.waterY > r.floor + SOUND.floodedDepth && r.floor < 0;
+        const up = ROOM_PLACES[id].floor === 2;
         return (
           <g key={id}>
             <rect
-              className={`sl__room${wet ? ' sl__room--wet' : ''}`}
+              className={`sl__room${wet ? ' sl__room--wet' : ''}${up ? ' sl__room--up' : ''}`}
               x={r.minX}
               y={r.minZ}
               width={r.maxX - r.minX}
               height={r.maxZ - r.minZ}
             />
-            <text x={r.minX + 0.6} y={r.minZ + 1.6}>
+            <text x={r.minX + 0.6} y={up ? r.maxZ - 0.6 : r.minZ + 1.6}>
               {id}
             </text>
           </g>

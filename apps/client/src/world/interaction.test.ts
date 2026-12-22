@@ -1,4 +1,12 @@
-import { INTERACT_POINTS, type GameView, type Point3 } from '@deadair/shared';
+import {
+  DOCUMENT_SPOTS,
+  DOOR_IDS,
+  INTERACT_POINTS,
+  SHUT_DOORS,
+  UPPER_FLOOR,
+  type GameView,
+  type Point3,
+} from '@deadair/shared';
 import { describe, expect, it } from 'vitest';
 import { IDLE_VIEW } from './game-store';
 import { formatClock } from './hud/clock';
@@ -7,8 +15,9 @@ import { findTarget } from './interaction';
 const playing: GameView = {
   ...IDLE_VIEW,
   phase: 'playing',
-  doors: { generator: 'open', control: 'open', pump: 'open' },
+  doors: { ...SHUT_DOORS },
 };
+for (const id of DOOR_IDS) playing.doors[id] = 'open';
 
 /** Looks from `eye` straight at `at`. */
 function aim(view: GameView, eye: Point3, at: Point3, sessionId = 'me') {
@@ -59,6 +68,33 @@ describe('findTarget', () => {
     expect(aim(view, eye, behind)?.id).toBe('fuse');
     const shut: GameView = { ...view, doors: { ...view.doors, generator: 'closed' } };
     expect(aim(shut, eye, behind)?.id).toBe('door.generator');
+  });
+
+  it('finds the doors upstairs, but nothing through the floor or a wall', () => {
+    const office = INTERACT_POINTS['door.office'];
+    const view: GameView = { ...playing, doors: { ...playing.doors, office: 'closed' } };
+    expect(aim(view, near(office, 0, -1.5), office)?.label).toBe('door.open');
+    // From the generator hall below, right under it.
+    expect(aim(view, { x: office.x, y: office.y - 2, z: office.z - 0.8 }, office)).toBeNull();
+    // The sheet on the office wall, from the gallery on the other side of that wall.
+    const spot = DOCUMENT_SPOTS.findIndex((p) => p.room === 'office');
+    const sheet = DOCUMENT_SPOTS[spot]!;
+    const reading: GameView = { ...playing, documentSpot: spot };
+    expect(aim(reading, near(sheet, 0, 1.2), sheet)?.id).toBe('document');
+    expect(aim(reading, near(sheet, 0, -1.2), sheet)).toBeNull();
+    // Something on the grate can't be picked up from below.
+    const dropped: Point3 = { x: 20.4, y: UPPER_FLOOR + 0.12, z: 2 };
+    const loose: GameView = { ...playing, fusePosition: dropped };
+    expect(aim(loose, { x: 20.4, y: UPPER_FLOOR + 1.6, z: 3 }, dropped)?.id).toBe('fuse');
+    expect(aim(loose, { x: 20.4, y: UPPER_FLOOR - 1.5, z: 2.4 }, dropped)).toBeNull();
+  });
+
+  it('offers the bolt of the hatch only on the side of the shaft', () => {
+    const hatch = INTERACT_POINTS['door.hatch'];
+    const bolted: GameView = { ...playing, doors: { ...playing.doors, hatch: 'locked' } };
+    expect(aim(bolted, near(hatch, 0, -1), hatch)?.label).toBe('hatch.open');
+    expect(aim(bolted, near(hatch, 0, 1.3), hatch)?.label).toBe('hatch.bolted');
+    expect(aim(playing, near(hatch, 0, 1.3), hatch)).toBeNull();
   });
 });
 

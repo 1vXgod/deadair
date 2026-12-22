@@ -1,4 +1,5 @@
 import { roomAt, ROOMS, SOUND, type Point3, type Reach } from '@deadair/shared';
+import { BOUNCES } from '../falling';
 import { glide, graph, SpatialEmitter } from './graph';
 import { anyRecording, loadRecordings } from './recordings';
 
@@ -282,7 +283,7 @@ class AudioEngine {
     if (options.alarm !== 'off' && time > this.nextAlarmAt) {
       this.nextAlarmAt = time + (options.alarm === 'fast' ? 1.25 : 2.6);
       // Every room has its own siren under the ceiling.
-      const id = roomAt(ear.x, ear.z, 0.3) ?? 'hall';
+      const id = roomAt(ear, 0.3) ?? 'hall';
       const r = ROOMS[id];
       this.klaxon(
         { x: (r.minX + r.maxX) / 2, y: r.ceiling - 0.4, z: r.minZ + 1.5, reach: SOUND.loud },
@@ -405,18 +406,47 @@ class AudioEngine {
 
   /** `at` is the middle of whoever is walking. */
   footstep(at: Point3, surface: StepSurface, volume: number) {
-    const p = { x: at.x, y: at.y - 0.8, z: at.z, reach: SOUND.footsteps };
+    const reach = surface === 'metal' ? SOUND.metalSteps : SOUND.footsteps;
+    const p = { x: at.x, y: at.y - 0.8, z: at.z, reach };
     const v = volume * (0.8 + Math.random() * 0.4);
     if (surface === 'water') {
       this.burst(p, 'bandpass', 700 + Math.random() * 500, 0.26, v * 0.5, { slide: 0.5 });
       this.burst(p, 'highpass', 2400, 0.18, v * 0.12, { delay: 0.03 });
     } else if (surface === 'metal') {
-      this.burst(p, 'bandpass', 900 + Math.random() * 300, 0.09, v * 0.4, { q: 3 });
-      this.tone(p, 210 + Math.random() * 40, 0.14, v * 0.1, 'triangle', 0.9);
+      this.burst(p, 'bandpass', 900 + Math.random() * 300, 0.09, v * 0.55, { q: 2 });
+      this.clang(p, 205 + Math.random() * 45, v * 0.16);
     } else {
       this.burst(p, 'lowpass', 520 + Math.random() * 240, 0.085, v * 0.55);
       this.burst(p, 'bandpass', 1900, 0.035, v * 0.09, { q: 1.5 });
     }
+  }
+
+  /** Struck metal: overtones that don't fit together, the high ones gone first. */
+  private clang(at: Spot | null, frequency: number, volume: number, seconds = 0.3) {
+    for (const [ratio, level, length] of [
+      [1, 1, 1],
+      [2.76, 0.55, 0.8],
+      [5.4, 0.3, 0.45],
+      [8.93, 0.16, 0.25],
+    ] as const) {
+      this.tone(at, frequency * ratio, seconds * length, volume * level, 'sine', 0.985);
+    }
+  }
+
+  /** A hand and a boot on the next rung of the ladder. `at` is the middle of the body. */
+  rung(at: Point3) {
+    const p = { x: at.x, y: at.y - 0.6, z: at.z, reach: SOUND.metalSteps };
+    const v = 0.8 + Math.random() * 0.4;
+    this.burst(p, 'bandpass', 1_300 + Math.random() * 400, 0.05, v * 0.2, { q: 2 });
+    this.clang(p, 330 + Math.random() * 60, v * 0.05, 0.22);
+  }
+
+  /** Someone came down from a floor above: a heavy thump. `at` is the middle of the body. */
+  hardLanding(at: Point3) {
+    const p = { x: at.x, y: at.y - 0.8, z: at.z, reach: SOUND.crash };
+    this.thud(p, 82, 0.9);
+    this.burst(p, 'lowpass', 900, 0.22, 0.5, { slide: 0.4 });
+    this.burst(p, 'bandpass', 1_700, 0.3, 0.1, { delay: 0.05, attack: 0.04, slide: 0.6 });
   }
 
   /** The button of a flashlight: ours, or the one of a team mate standing at `at`. */
@@ -436,10 +466,27 @@ class AudioEngine {
     this.burst(at, 'bandpass', 2600, 0.06, 0.3, { q: 3 });
   }
 
-  fuseDrop(at: Point3) {
-    this.tone(at, 760, 0.12, 0.2, 'triangle', 0.7);
-    this.thud(at, 150, 0.3);
-    this.tone(at, 690, 0.08, 0.1, 'triangle', 0.7, 0.13);
+  /** `metres`: how far it fell. From one floor to the next everyone around hears it. */
+  fuseDrop(where: Point3, metres = 0) {
+    if (metres < 1) {
+      this.tone(where, 760, 0.12, 0.2, 'triangle', 0.7);
+      this.thud(where, 150, 0.3);
+      this.tone(where, 690, 0.08, 0.1, 'triangle', 0.7, 0.13);
+      return;
+    }
+    const at = { ...where, reach: SOUND.crash };
+    this.thud(at, 105, 0.9);
+    this.burst(at, 'bandpass', 2_100, 0.12, 0.7, { q: 1.2 });
+    this.clang(at, 415, 0.24, 0.6);
+    let delay = 0;
+    let level = 0.85;
+    for (const seconds of BOUNCES) {
+      delay += seconds;
+      level *= 0.45;
+      this.thud(at, 130, 0.5 * level, delay);
+      this.tone(at, 700, 0.14, 0.4 * level, 'triangle', 0.8, delay);
+      this.tone(at, 1_930, 0.1, 0.2 * level, 'sine', 0.95, delay);
+    }
   }
 
   fuseInstall(at: Point3) {

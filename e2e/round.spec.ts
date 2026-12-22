@@ -2,7 +2,6 @@ import {
   DOCUMENT_SPOTS,
   INTERACT_POINTS,
   STATION_SPOTS,
-  type DoorId,
   type InteractableId,
   type RoomId,
 } from '../packages/shared/src/index.js';
@@ -24,68 +23,6 @@ test.afterAll(async () => {
 
 /** Set to a folder to keep pictures of every stage. */
 const SHOTS = process.env.E2E_SHOTS;
-
-async function openDoor(d: Driver, door: DoorId) {
-  await expect(async () => {
-    if ((await d.view()).doors[door] !== 'open') {
-      await d.use(`door.${door}`, INTERACT_POINTS[`door.${door}`]);
-    }
-    // Give the server time to answer: pressing E again too early would close it.
-    await expect.poll(async () => (await d.view()).doors[door], { timeout: 4000 }).toBe('open');
-  }).toPass({ timeout: 45_000 });
-}
-
-/**
- * Opens a door and goes through. When the computer stalls, the server may put the player back and
- * the door shuts by itself meanwhile. A person would press E again, and so does this.
- */
-async function passDoor(d: Driver, door: DoorId, [x, z]: [number, number]) {
-  for (let attempt = 1; ; attempt++) {
-    await openDoor(d, door);
-    await d.run([x, z]);
-    await d.page.waitForTimeout(300);
-    const [atX, , atZ] = await d.position();
-    if (Math.hypot(atX - x, atZ - z) < 1.5) return;
-    expect(attempt, `put back from the ${door} door again and again`).toBeLessThan(3);
-    console.warn(`Put back from the ${door} door to ${atX.toFixed(1)}, ${atZ.toFixed(1)}`);
-  }
-}
-
-/** From the middle of the hall (west side for control, east for the generator). */
-async function enter(d: Driver, room: RoomId) {
-  if (room === 'generator') {
-    await d.run([4.8, 6.4], [8.6, 1], [17.3, 0]);
-    await passDoor(d, 'generator', [21.5, 0]);
-  } else if (room === 'control') {
-    await d.run([-7, 3], [-10, 0], [-17.3, 0]);
-    await passDoor(d, 'control', [-21.5, 0]);
-  } else if (room === 'pump') {
-    await d.run([0, 8.4], [0, 12], [0, 20.4]);
-    await passDoor(d, 'pump', [0, 24]);
-  }
-}
-
-async function leave(d: Driver, room: RoomId) {
-  if (room === 'generator') {
-    await d.run([21, 0]);
-    await passDoor(d, 'generator', [17, 0]);
-    await d.run([8.6, 1], [4.8, 6.4]);
-  } else if (room === 'control') {
-    await d.run([-21, 0]);
-    await passDoor(d, 'control', [-17, 0]);
-    await d.run([-10, 0], [-7, 3]);
-  } else if (room === 'pump') {
-    await d.run([0, 24], [0, 23.6]);
-    await passDoor(d, 'pump', [0, 20.4]);
-    await d.run([0, 12], [0, 8.4]);
-  }
-}
-
-/** Between the two desks in the control room. */
-const AISLE: [number, number][] = [
-  [-23.6, -1.2],
-  [-27.3, -1.2],
-];
 
 const at = (id: Exclude<InteractableId, 'fuse' | 'document'>) => INTERACT_POINTS[id];
 
@@ -149,44 +86,23 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
 
   // A fetches the fuse and carries it to the generator; B finds the start-up sheet.
   const view = await a.view();
-  const fuseRoom = (['hall', 'west', 'control', 'pump'] as const)[
-    [8.9, -13.4, -29.9, -7.7].findIndex((x) => Math.abs(x - view.fusePosition.x) < 0.2)
-  ]!;
   const sheet = DOCUMENT_SPOTS[view.documentSpot]!;
   const fetchFuse = async () => {
-    const f = view.fusePosition;
-    if (fuseRoom === 'hall') await a.run([4.8, 6.6], [8.2, 6.2]);
-    else if (fuseRoom === 'west') await a.run([-7, 3], [-10, 0], [-13.4, 0.4]);
-    else {
-      await enter(a, fuseRoom);
-      if (fuseRoom === 'control') await a.run(...AISLE, [-27.3, 3], [-28.9, 3.4]);
-      else await a.run([-6.4, 25]);
-    }
-    await a.use('fuse', f);
+    await a.reach(view.fusePosition);
+    await a.use('fuse', view.fusePosition);
     await expect(a.page.getByTestId('carrying')).toBeVisible();
     // Only one of us can hold it, and the other one is told so.
     await expect.poll(async () => (await b.view()).fuse).toBe('carried');
     await shot('1-carrying');
     // The fuse is heavy: with the sprint key held, A walks and gets its breath back.
     const { level } = await a.stamina();
-    if (fuseRoom === 'west') await a.run([-10, 0], [-7, 3]);
-    else if (fuseRoom === 'hall') await a.run([4.8, 6.4]);
-    else {
-      if (fuseRoom === 'control') await a.run([-27.3, 3], ...[...AISLE].reverse());
-      await leave(a, fuseRoom);
-    }
-    await enter(a, 'generator');
-    await a.run([32.4, -0.4]);
+    await a.reach(at('generator.fuse'));
     expect((await a.stamina()).level).toBeGreaterThanOrEqual(level);
     await a.use('generator.fuse', at('generator.fuse'));
     await expect.poll(async () => (await a.view()).fuse).toBe('installed');
   };
   const readSheet = async () => {
-    if (sheet.room === 'west') await b.run([-7, 3], [-10, 0], [-15.2, -0.3]);
-    else {
-      await enter(b, sheet.room);
-      await b.run(sheet.room === 'control' ? [-24.5, -5.2] : [5.2, 23.8]);
-    }
+    await b.reach(sheet);
     await b.use('document', sheet);
     await expect(b.page.getByTestId('document')).toBeVisible();
     return (await b.document())!;
@@ -215,12 +131,8 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   // With the power back, B charges at whichever station is on the way.
   const stations = (await b.view()).stations.map(({ spot }) => ({ spot, ...STATION_SPOTS[spot]! }));
   expect(stations).toHaveLength(3);
-  const station =
-    stations.find((s) => s.room === 'hall') ?? stations.find((s) => s.room === 'generator')!;
-  if (sheet.room === 'west') await b.run([-10, 0], [-7, 3]);
-  else await leave(b, sheet.room);
-  if (station.room === 'generator') await enter(b, 'generator');
-  await b.walkToStation(station.spot);
+  const inRoom = (room: RoomId) => stations.find((s) => s.room === room);
+  await b.goToStation((inRoom('hall') ?? inRoom('generator') ?? stations[0]!).spot);
   // One device at a time. The flashlight is on, so the radio goes first; E swaps them.
   await expect(radio).toHaveAttribute('data-charging', 'true');
   await expect(torch).toHaveAttribute('data-charging', 'false');
@@ -241,27 +153,18 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   await expect.poll(() => battery(torch), { timeout: 35_000 }).toBe(100);
   await expect.poll(() => battery(radio), { timeout: 25_000 }).toBe(100);
   await expect(radio).toHaveAttribute('data-station', 'none');
-  if (station.room === 'generator') await leave(b, 'generator');
-  else await b.walk(-5, 5);
 
   // Pumps: valve and panel together.
-  await Promise.all([
-    leave(a, 'generator').then(() => enter(a, 'pump')),
-    b.walk(0, 8.4).then(() => enter(b, 'pump')),
-  ]);
-  await Promise.all([a.run([-5.6, 31.6]), b.run([3.4, 30], [5.1, 33])]);
+  await Promise.all([a.reach(at('pump.valve')), b.reach(at('pump.panel'))]);
   await shot('4-pump');
   await Promise.all([a.use('pump.valve', at('pump.valve')), b.use('pump.panel', at('pump.panel'))]);
   await expect(a.page.locator('[data-objective="pumps"]')).toHaveAttribute('data-done', 'true');
 
   // B overrides the exit from the control room while A waits at the lift.
   await Promise.all([
-    leave(a, 'pump').then(() => a.run([4.8, 6.4], [5.4, 0], [3, -6.6], [0, -7.4])),
+    a.go(0, -7.4),
     (async () => {
-      await b.run([3.4, 30]);
-      await leave(b, 'pump');
-      await enter(b, 'control');
-      await b.run([-23.2, -1.2], [-28.2, -1]);
+      await b.reach(at('exit.override'));
       await shot('5-control');
       await b.use('exit.override', at('exit.override'));
     })(),
@@ -270,9 +173,9 @@ test('two players save the facility: fuse, sequence, pumps, override, evacuation
   await a.page.waitForTimeout(2200);
   await shot('6-exit');
   await a.run([0, -13]);
-  await leave(b, 'control');
   // The round is won the moment the last of us crosses the threshold.
-  await b.run([-6.2, -3], [-3, -7], [0, -8], [0.5, -10.6]);
+  await b.go(0, -8);
+  await b.run([0.5, -10.6]);
   await b.page.keyboard.down('KeyW');
 
   for (const { page } of [first, other]) {

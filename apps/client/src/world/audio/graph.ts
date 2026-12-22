@@ -15,12 +15,14 @@ import {
  * The one audio context of the game and the way every sound gets from its place in the
  * building to the player's ears. Steps, machines and effects all use it:
  *
- *   source → low-pass → volume → HRTF panner → effects → master → limiter → speakers
- *                 └──────────→ echo of the room the listener is in ┘
+ *   source → low-pass → bass → volume → HRTF panner → effects → master → limiter → speakers
+ *                         └──────────→ echo of the room the listener is in ┘
  *
- * Volume and tone come from the shared acoustics (distance, walls, doors); the panner only
- * does the direction. Nothing is ever set in one step, so nothing clicks. Players' voices have
- * no place in the building: they go to `voice`, plain or through the walkie-talkie.
+ * Volume and tone come from the shared acoustics (distance, walls, doors, floors); the panner
+ * only does the direction. Ears are bad at telling above from below, so the tone says it too:
+ * from the floor above sounds are dull and heavy, from the floor below thin, with more echo.
+ * Nothing is ever set in one step, so nothing clicks. Players' voices have no place in the
+ * building: they go to `voice`, plain or through the walkie-talkie.
  */
 
 export interface SoundVolumes {
@@ -179,6 +181,7 @@ export class SpatialEmitter {
 
   private readonly context: AudioContext;
   private readonly tone: BiquadFilterNode;
+  private readonly bass: BiquadFilterNode;
   private readonly level: GainNode;
   private readonly send: GainNode;
   private readonly panner: PannerNode;
@@ -197,6 +200,11 @@ export class SpatialEmitter {
     this.input = context.createGain();
     // Q 0 dB: no resonance, just duller.
     this.tone = new BiquadFilterNode(context, { type: 'lowpass', frequency: 18_000, Q: 0 });
+    this.bass = new BiquadFilterNode(context, {
+      type: 'lowshelf',
+      frequency: SOUND.floors.bassBelow,
+      gain: 0,
+    });
     this.level = new GainNode(context, { gain: 0 });
     this.send = new GainNode(context, { gain: 0 });
     // Direction only: volume by distance is ours (rolloff 0 switches the panner's own off).
@@ -208,9 +216,9 @@ export class SpatialEmitter {
       positionY: this.at.y,
       positionZ: this.at.z,
     });
-    this.input.connect(this.tone);
-    this.tone.connect(this.level).connect(this.panner).connect(graph.sfx.dry);
-    this.tone.connect(this.send).connect(graph.sfx.wet);
+    this.input.connect(this.tone).connect(this.bass);
+    this.bass.connect(this.level).connect(this.panner).connect(graph.sfx.dry);
+    this.bass.connect(this.send).connect(graph.sfx.wet);
     graph.add(this);
     this.check(true);
   }
@@ -227,16 +235,22 @@ export class SpatialEmitter {
     const heard = propagate(this.at, graph.ear, graph.shut, this.reach);
     this.heard = heard;
     const ease = atOnce ? 0 : SOUND.smoothing;
+    const { aboveCutoff, aboveBass, aboveLevel, belowBass, belowEcho } = SOUND.floors;
+    const above = Math.max(0, heard.above);
+    const below = Math.max(0, -heard.above);
     const cutoff = graph.flooded ? Math.min(heard.cutoff, SOUND.floodedCutoff) : heard.cutoff;
-    glide(this.level.gain, heard.gain, context, ease);
+    const muffled = cutoff ** (1 - above) * Math.min(cutoff, aboveCutoff) ** above;
     // The echo of a far sound falls less than the sound itself, and ends where it ends.
-    glide(this.send.gain, this.wet * heard.gain ** 0.6, context, ease);
-    glide(this.tone.frequency, cutoff, context, ease);
+    const echo = heard.gain ** 0.6 * (1 + below * (belowEcho - 1));
+    glide(this.level.gain, heard.gain * (1 - above * (1 - aboveLevel)), context, ease);
+    glide(this.send.gain, this.wet * echo, context, ease);
+    glide(this.tone.frequency, muffled, context, ease);
+    glide(this.bass.gain, above * aboveBass + below * belowBass, context, ease);
   }
 
   dispose() {
     this.graph.remove(this);
-    for (const node of [this.input, this.tone, this.level, this.send, this.panner]) {
+    for (const node of [this.input, this.tone, this.bass, this.level, this.send, this.panner]) {
       node.disconnect();
     }
   }

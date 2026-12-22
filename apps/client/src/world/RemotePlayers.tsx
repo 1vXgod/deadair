@@ -1,5 +1,6 @@
 import signFont from '@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff?url';
 import {
+  FALL,
   MOVEMENT_STATES,
   NETWORK_TICK_HZ,
   PLAYER_CENTER_Y,
@@ -24,9 +25,16 @@ import { useTorchStore } from './net/torch-store';
 import { requestTeleport, type PlayerSnapshot } from './player-state';
 import { helmetColor } from './helmet';
 import { myStamina } from './stamina';
+import { RUNG } from './walker';
 import { Worker, type WorkerPose } from './Worker';
 
 const SEND_INTERVAL = 1 / NETWORK_TICK_HZ;
+
+/**
+ * When this frame began, on the clock of performance.now(). The scripts of a frame start sooner
+ * or later, depending on what else the computer does; drawn by their time, others would stutter.
+ */
+const frameTime = () => Number(document.timeline.currentTime ?? performance.now());
 
 /**
  * Sends the local player's pose at 20 Hz (only when it changed), applies teleports
@@ -73,6 +81,9 @@ function RemotePlayer({ player, motionReduced }: { player: PlayerView; motionRed
   const facing = useRef<number | null>(null);
   const last = useRef(new Vector3());
   const stride = useRef(0);
+  const climbed = useRef(0);
+  /** The highest they have been since their feet left the ground; null while on the ground. */
+  const peak = useRef<number | null>(null);
   const breathing = useRef(new Breathing(breathVoice(player.userId)));
   const pose = useRef<WorkerPose>({ speed: 0, state: 'idle' });
   const carrying = useGameStore(
@@ -104,24 +115,41 @@ function RemotePlayer({ player, motionReduced }: { player: PlayerView; motionRed
 
   useFrame(({ camera, clock }, delta) => {
     const buffer = roomConnection.buffers.get(player.sessionId);
-    const sample = buffer?.sample(performance.now());
+    const sample = buffer?.draw(frameTime());
     if (!sample || !group.current || !body.current) return;
     group.current.position.set(sample.x, sample.y, sample.z);
-    // Smooth the facing on top of the interpolated yaw.
+    const state = MOVEMENT_STATES[sample.state] ?? 'idle';
+    const climbing = state === 'climb';
+    // Smooth the facing on top of the interpolated yaw. The ladder hangs on a north wall.
+    const wanted = climbing ? Math.PI : sample.yaw;
     facing.current =
-      facing.current === null
-        ? sample.yaw
-        : lerpAngle(facing.current, sample.yaw, Math.min(1, delta * 12));
+      facing.current === null ? wanted : lerpAngle(facing.current, wanted, Math.min(1, delta * 12));
     body.current.rotation.y = facing.current;
 
     const moved = Math.hypot(sample.x - last.current.x, sample.z - last.current.z);
+    const rise = Math.abs(sample.y - last.current.y);
     last.current.set(sample.x, sample.y, sample.z);
     // A teleport (new round) is not a sprint.
-    const speed = moved > 2 ? 0 : moved / Math.max(delta, 1e-3);
+    const covered = climbing ? rise : moved;
+    const speed = covered > 2 ? 0 : covered / Math.max(delta, 1e-3);
     pose.current.speed = MathUtils.damp(pose.current.speed, Math.min(speed, 7), 12, delta);
-    pose.current.state = MOVEMENT_STATES[sample.state] ?? 'idle';
+    pose.current.state = state;
+    if (climbing && rise < 2) {
+      climbed.current += rise;
+      if (climbed.current > RUNG) {
+        climbed.current -= RUNG;
+        audio.rung(sample);
+      }
+    }
+    if (state === 'jump' || state === 'fall') {
+      peak.current = Math.max(peak.current ?? sample.y, sample.y);
+    } else if (peak.current !== null) {
+      const fell = peak.current - sample.y;
+      peak.current = null;
+      if (fell > FALL.hurtMetres) audio.hardLanding(sample);
+      if (fell > 0.3 && !climbing) audio.footstep(sample, stepSurface(sample), 1);
+    }
     // Their steps sound like ours: one per stride actually covered.
-    const { state } = pose.current;
     if ((state === 'walk' || state === 'run') && speed > 0.6) {
       const before = Math.floor(stride.current);
       stride.current += moved / STRIDE[state];

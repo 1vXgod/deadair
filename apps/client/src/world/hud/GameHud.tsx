@@ -4,6 +4,7 @@ import {
   OBJECTIVES,
   RADIO,
   stationsPowered,
+  SWITCH_COLORS,
   type GameView,
   type Objective,
 } from '@deadair/shared';
@@ -12,6 +13,7 @@ import { Icon } from '../../components/Icon';
 import { useT, type MessageKey } from '../../i18n';
 import { gameSignals, useGameStore } from '../game-store';
 import { useTargetStore } from '../hand-stores';
+import { SwitchShape } from '../SwitchShape';
 import { liveBodies } from '../net/live-poses';
 import { useRadioStore } from '../net/radio-store';
 import { useRoomStore } from '../net/room-store';
@@ -137,7 +139,12 @@ function Prompt() {
       <div className={`gh-cross${target ? ' gh-cross--on' : ''}`} aria-hidden="true" />
       {target && (
         <div className="gh-prompt" data-testid="prompt" data-target={target.id}>
-          <kbd>E</kbd> {t(`game.use.${target.label}`)}
+          <kbd>E</kbd>{' '}
+          {SWITCH_COLORS.map(
+            (color) =>
+              target.label === `switch.${color}` && <SwitchShape key={color} color={color} />,
+          )}
+          {t(`game.use.${target.label}`)}
         </div>
       )}
       {!target && offer && (

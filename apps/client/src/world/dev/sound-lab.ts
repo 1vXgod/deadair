@@ -1,6 +1,8 @@
 import {
   freshStamina,
+  groundAt,
   LOUDNESS_STEPS,
+  propagate,
   RADIO,
   radioQuality,
   restStamina,
@@ -13,7 +15,7 @@ import {
   type Stamina,
 } from '@deadair/shared';
 import { Breathing } from '../audio/breath';
-import { audio } from '../audio/engine';
+import { audio, type StepSurface } from '../audio/engine';
 import { glide, graph, SpatialEmitter } from '../audio/graph';
 import { listenTo } from '../audio/measure';
 import { microphone } from '../audio/microphone';
@@ -21,20 +23,27 @@ import { RadioReceiver } from '../audio/radio';
 import { STEP_VOLUME } from '../audio/steps';
 import { VoiceChain } from '../audio/voice-chain';
 import { leveled, madeUpVoice } from './test-voice';
-import type { SoundMoment } from './sound-scenes';
+import { HEAD, type SoundMoment } from './sound-scenes';
 
 /** What is heard: something in the building, somebody out of breath, or a teammate on the radio. */
 export type Source = 'person' | 'steps' | 'breath' | 'machine' | 'radio';
 /** Who is out of breath: this player, or somebody else in the building. */
 export type Runner = 'me' | 'man' | 'woman';
 
-/** How far each of them carries. The radio reaches everywhere. */
-export const REACHES: Record<Exclude<Source, 'radio'>, Reach> = {
-  person: SOUND.calls,
-  steps: SOUND.footsteps,
-  breath: SOUND.breath,
-  machine: SOUND.charger,
-};
+/** What is under the feet of whoever makes the sound. */
+function surface({ sound: { x, y, z }, waterY }: SoundMoment): StepSurface {
+  const feet = y - HEAD;
+  if (waterY > feet + 0.05) return 'water';
+  return groundAt(x, z, feet, 0.3)?.metal ? 'metal' : 'concrete';
+}
+
+/** How far a sound carries. The radio reaches everywhere. */
+export function reachOf(source: Source, moment: SoundMoment | null): Reach {
+  if (source === 'steps') {
+    return moment && surface(moment) === 'metal' ? SOUND.metalSteps : SOUND.footsteps;
+  }
+  return source === 'breath' ? SOUND.breath : source === 'machine' ? SOUND.charger : SOUND.calls;
+}
 
 export interface LabReading {
   /** Null on the radio, which has no place. */
@@ -85,7 +94,7 @@ export class SoundLab {
     this.radio = new RadioReceiver(graph);
     this.chain = new VoiceChain(graph, this.voice, this.radio);
     this.call = new GainNode(context, { gain: 0 });
-    this.emitter = new SpatialEmitter(graph, { at: graph.ear, reach: REACHES.person });
+    this.emitter = new SpatialEmitter(graph, { at: graph.ear, reach: SOUND.calls });
     this.voice.connect(this.call).connect(this.emitter.input);
     this.useMadeUpVoice();
   }
@@ -190,7 +199,7 @@ export class SoundLab {
     this.breathe(frame, moment, source === 'breath');
     if (source === 'steps' && now - this.stepAt > STEP_SECONDS * 1000) {
       this.stepAt = now;
-      audio.footstep(moment.sound, moment.waterY > -1 ? 'water' : 'concrete', STEP_VOLUME.run);
+      audio.footstep(moment.sound, surface(moment), STEP_VOLUME.run);
     }
     glide(call.gain, source === 'person' ? 1 : 0, context, 0.05);
     audio.setLoop('charger0', source === 'machine' ? 0.85 : 0, 1.2, 0.1);
@@ -204,7 +213,9 @@ export class SoundLab {
         ? audio.heard('charger0')
         : source === 'breath'
           ? this.breathing?.heard
-          : emitter.heard;
+          : source === 'steps'
+            ? propagate(moment.sound, moment.ear, moment.shut, reachOf(source, moment))
+            : emitter.heard;
     return {
       heard: source === 'radio' || source === null ? null : (place ?? null),
       room: graph.room,

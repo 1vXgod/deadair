@@ -1,6 +1,7 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
   DEVICES,
+  DOOR_FIELDS,
   DOOR_IDS,
   DOOR_STATUSES,
   EXIT_STATUSES,
@@ -50,6 +51,10 @@ export const GameState = schema(
     doorGenerator: t.uint8(),
     doorControl: t.uint8(),
     doorPump: t.uint8(),
+    doorSwitchroom: t.uint8(),
+    doorOffice: t.uint8(),
+    doorPumpoffice: t.uint8(),
+    doorHatch: t.uint8(),
     radioSpeaker: t.string(),
     stations: t.array(StationState),
     lossReason: t.uint8(),
@@ -58,12 +63,6 @@ export const GameState = schema(
   'GameState',
 );
 export type GameState = SchemaType<typeof GameState>;
-
-const DOOR_FIELDS = {
-  generator: 'doorGenerator',
-  control: 'doorControl',
-  pump: 'doorPump',
-} as const;
 
 /** Copies the round into the synced state. Unchanged fields produce no network traffic. */
 export function syncGameState(state: GameState, view: GameView): void {

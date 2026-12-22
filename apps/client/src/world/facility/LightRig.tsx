@@ -1,4 +1,4 @@
-import { roomAt, ROOMS, type GameView, type RoomId } from '@deadair/shared';
+import { roomAt, type GameView, type RoomId } from '@deadair/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import {
@@ -22,10 +22,10 @@ import {
 import { activeIncident, useGameStore } from '../game-store';
 import type { QualityPreset } from '../quality';
 import { AIR_BEAM_ORDER, airBeamMaterial } from './air-beam';
-import { FIXTURES, type Fixture } from './fixtures';
+import { FIXTURES, lightPoint, type Fixture } from './fixtures';
 
 /**
- * Sixty light fixtures, a dozen real lights. Every fixture always glows (instanced
+ * Ninety light fixtures, a dozen real lights. Every fixture always glows (instanced
  * lenses and beams), and a fixed pool of point lights moves to the fixtures that matter
  * most from where the camera stands, fading out before it moves so nothing pops. The
  * number of lights never changes, so shaders never recompile during play.
@@ -37,31 +37,61 @@ interface Mood {
   ambient: number;
   fog: string;
   density: number;
+  /** What is left of the ambient light in a blackout, when it is less than elsewhere. */
+  blackout?: number;
 }
+
+const GENERATOR_MOOD: Mood = {
+  sky: '#a58662',
+  ground: '#4d3720',
+  ambient: 2.18,
+  fog: '#221810',
+  density: 0.02,
+};
 
 /** Bounce light and haze per room, before and after power is restored. */
 const MOODS: Record<RoomId, Mood> = {
   hall: { sky: '#8c5a66', ground: '#4a2026', ambient: 2.18, fog: '#2a0d12', density: 0.021 },
   east: { sky: '#8a6250', ground: '#40241c', ambient: 1.71, fog: '#241410', density: 0.026 },
-  generator: { sky: '#a58662', ground: '#4d3720', ambient: 2.18, fog: '#221810', density: 0.02 },
+  generator: GENERATOR_MOOD,
+  gallery: GENERATOR_MOOD,
   west: { sky: '#7a5a68', ground: '#3a2028', ambient: 1.71, fog: '#1d1118', density: 0.026 },
   control: { sky: '#6277ad', ground: '#1f2a46', ambient: 2.18, fog: '#0d1426', density: 0.022 },
   south: { sky: '#55709c', ground: '#1d2c44', ambient: 1.8, fog: '#0c1524', density: 0.03 },
   pump: { sky: '#5a80b8', ground: '#1b3350', ambient: 2.09, fog: '#0a1a2e', density: 0.03 },
   exit: { sky: '#86b89a', ground: '#28402f', ambient: 2.09, fog: '#0f1f17', density: 0.02 },
+  stairs: {
+    ...{ sky: '#8a7a68', ground: '#37291c', ambient: 1.55, fog: '#17110c', density: 0.024 },
+    blackout: 0.24,
+  },
+  switchroom: { sky: '#968a70', ground: '#3f3522', ambient: 1.95, fog: '#19150e', density: 0.02 },
+  office: { sky: '#a68d68', ground: '#46341f', ambient: 2.05, fog: '#1c150d', density: 0.018 },
+  pumpoffice: { sky: '#5a80b8', ground: '#1b3350', ambient: 1.95, fog: '#0a1a2e', density: 0.026 },
+  shaft: {
+    ...{ sky: '#5f7488', ground: '#1e2a36', ambient: 1.5, fog: '#0b131b', density: 0.03 },
+    blackout: 0.36,
+  },
 };
 const POWERED_SKY = new Color('#aeb8c8');
 
 const NEIGHBOURS: Record<RoomId, readonly RoomId[]> = {
   hall: ['hall', 'east', 'west', 'south', 'exit'],
   east: ['east', 'hall', 'generator'],
-  generator: ['generator', 'east'],
+  generator: ['generator', 'gallery', 'east', 'stairs'],
+  gallery: ['gallery', 'generator', 'stairs', 'switchroom', 'office'],
+  stairs: ['stairs', 'generator', 'gallery'],
+  switchroom: ['switchroom', 'gallery', 'office'],
+  office: ['office', 'gallery', 'switchroom', 'shaft'],
+  shaft: ['shaft', 'office', 'pumpoffice'],
+  pumpoffice: ['pumpoffice', 'pump', 'shaft'],
   west: ['west', 'hall', 'control'],
   control: ['control', 'west'],
   south: ['south', 'hall', 'pump'],
-  pump: ['pump', 'south'],
+  pump: ['pump', 'south', 'pumpoffice'],
   exit: ['exit', 'hall'],
 };
+/** The gallery and the hall under it are one space. */
+const spaceOf = (room: RoomId): RoomId => (room === 'gallery' ? 'generator' : room);
 
 /** In a blackout: how brightly the lenses with a battery glow... */
 const BACKUP_LENS = 0.28;
@@ -97,6 +127,8 @@ const matrix = new Matrix4();
 const color = new Color();
 const mixed = new Color();
 const UP = new Vector3(0, 1, 0);
+/** Not exactly straight down: a spot light needs to know which way is up. */
+const BELOW = new Vector3(0, -5, 0.01);
 
 class Rig {
   readonly group = new Group();
@@ -176,7 +208,7 @@ class Rig {
     const powered = view.generator === 'running';
     const blackout = activeIncident('blackout');
     const eye = camera.position;
-    const room = roomAt(eye.x, eye.z, 0.3) ?? 'hall';
+    const room = roomAt(eye, 0.3) ?? 'hall';
     for (const [i, f] of FIXTURES.entries()) this.levels[i] = level(f, i, time, view, blackout);
 
     for (const [k, i] of this.lensIndex.entries()) {
@@ -210,7 +242,8 @@ class Rig {
     if (powered) color.lerp(POWERED_SKY, 0.65);
     this.hemisphere.color.lerp(color, k);
     this.hemisphere.groundColor.lerp(color.set(mood.ground), k);
-    const ambient = mood.ambient * (blackout ? BLACKOUT_AMBIENT : powered ? 1.6 : 1);
+    const left = mood.blackout ?? BLACKOUT_AMBIENT;
+    const ambient = mood.ambient * (blackout ? left : powered ? 1.6 : 1);
     this.hemisphere.intensity = MathUtils.lerp(this.hemisphere.intensity, ambient, k);
     this.fog.color.lerp(color.set(mood.fog), k);
     this.fog.density = MathUtils.lerp(this.fog.density, mood.density, k);
@@ -230,18 +263,12 @@ class Rig {
       light.intensity = 0;
       if (slot.fixture < 0) return;
       const f = FIXTURES[slot.fixture]!;
-      const [x, y, z] = f.position;
-      light.position.set(x, y - (f.aim ? 0.15 : 0), z);
+      light.position.set(...lightPoint(f));
       light.color.copy(this.colors[slot.fixture]!);
       light.distance = f.range;
       if (light instanceof SpotLight) {
-        light.target.position.set(x, y - 5, z + 0.01);
+        light.target.position.copy(light.position).add(BELOW);
         light.target.updateMatrixWorld();
-      } else if (!f.aim && f.lens) {
-        // Wall lamps shine from in front of the lens, not from inside the wall.
-        const r = ROOMS[f.room];
-        position.set(f.turn ? (r.minX + r.maxX) / 2 : x, y, f.turn ? z : (r.minZ + r.maxZ) / 2);
-        light.position.addScaledVector(position.sub(light.position).normalize(), 0.3);
       }
     }
     if (slot.fixture < 0) return;
@@ -254,7 +281,7 @@ class Rig {
     const ranked = FIXTURES.map((f, i) => {
       if (!isOn(f, powered, blackout) || !near.includes(f.room)) return { i, score: 0 };
       const d = Math.hypot(eye.x - f.position[0], eye.y - f.position[1], eye.z - f.position[2]);
-      const here = f.room === room ? 3 : 1;
+      const here = spaceOf(f.room) === spaceOf(room) ? 3 : 1;
       return { i, score: (here * Math.sqrt(f.intensity)) / (6 + d) };
     })
       .filter((r) => r.score > 0)

@@ -8,6 +8,7 @@ import {
   STATION_SPOTS,
   stationsPowered,
   type GameView,
+  type Notice,
   type OpeningId,
   type Point3,
 } from '@deadair/shared';
@@ -16,7 +17,8 @@ import { useEffect, useRef } from 'react';
 import { Vector3 } from 'three';
 import { translate, useLanguage } from '../../i18n';
 import { waterSurface } from '../facility/water-surface';
-import { activeIncident, gameSignals, useGameStore } from '../game-store';
+import { fallSeconds } from '../falling';
+import { activeIncident, gameSignals, useGameStore, worldFx } from '../game-store';
 import { chargeOf } from '../net/charge';
 import { useRadioStore } from '../net/radio-store';
 import { useRoomStore } from '../net/room-store';
@@ -39,6 +41,9 @@ const URGENT = new Set([
   'round.lost.flood',
 ]);
 
+/** Notices without a "denied" sound: good news, or things that make their own. */
+const QUIET = new Set<Notice>(['fuse.pickedUp', 'flashlight.empty', 'fall.hurt']);
+
 /** Turns the state of the facility into sound. Lives inside the canvas (needs the camera). */
 export function FacilitySound() {
   const language = useLanguage();
@@ -60,8 +65,6 @@ export function FacilitySound() {
             return audio.panel(INTERACT_POINTS['pump.panel']);
           case 'fuse.pickup':
             return audio.fusePickup(fuse);
-          case 'fuse.drop':
-            return audio.fuseDrop(fuse);
           case 'fuse.install':
             return audio.fuseInstall(INTERACT_POINTS['generator.fuse']);
           case 'incident':
@@ -84,10 +87,7 @@ export function FacilitySound() {
           else if (notice === 'radio.empty') {
             // If it has only just run out, its own dying sound (below) is enough.
             if (!useRadioStore.getState().on) audio.radioRefused();
-          } else if (notice !== 'fuse.pickedUp' && notice !== 'flashlight.empty') {
-            // (An empty flashlight only clicks.)
-            audio.denied();
-          }
+          } else if (!QUIET.has(notice)) audio.denied();
         }
         if (state.announcement && state.announcement !== previous.announcement) {
           const { line } = state.announcement;
@@ -105,6 +105,12 @@ export function FacilitySound() {
               audio.doorSlide({ x: d.x, y: d.y + 1.3, z: d.z }, open);
             }
           }
+        }
+        if (before.fuse === 'carried' && now.fuse === 'world' && !fresh) {
+          // Only now it is known where. It is heard when it lands.
+          const { metres, startedAt } = worldFx.fuseFall;
+          const wait = fallSeconds(metres) * 1000 - (performance.now() - startedAt);
+          setTimeout(() => audio.fuseDrop(now.fusePosition, metres), Math.max(0, wait));
         }
         const me = useRoomStore.getState().sessionId;
         if (now.radioSpeaker !== before.radioSpeaker) {

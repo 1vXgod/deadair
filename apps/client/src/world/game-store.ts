@@ -1,5 +1,6 @@
 import {
   ROUND_SECONDS_DEFAULT,
+  SHUT_DOORS,
   WATER_START,
   type Announcement,
   type GameView,
@@ -27,7 +28,7 @@ export const IDLE_VIEW: GameView = {
   valveEngaged: false,
   panelEngaged: false,
   exit: 'locked',
-  doors: { generator: 'closed', control: 'closed', pump: 'closed' },
+  doors: SHUT_DOORS,
   radioSpeaker: '',
   stations: [],
   lossReason: 'none',
@@ -55,6 +56,8 @@ export const worldFx = {
   /** performance.now() of the last press, per switch. */
   switches: { red: -1e9, yellow: -1e9, blue: -1e9 } as Record<SwitchColor, number>,
   incident: null as { incident: Incident; startedAt: number; until: number } | null,
+  /** The last time the fuse was let go, and how far it fell. */
+  fuseFall: { startedAt: -1e9, metres: 0 },
 };
 
 /** One-off effects for whoever wants to react to them (sound). */

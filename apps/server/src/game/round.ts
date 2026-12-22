@@ -1,5 +1,5 @@
 import {
-  crossesDoor,
+  atLadder,
   DOCUMENT_SPOTS,
   DOOR_AUTO_CLOSE_MS,
   DOOR_CLEAR_DISTANCE,
@@ -7,11 +7,10 @@ import {
   DOOR_LOCKDOWN_MS,
   DOORS,
   DRAIN_SECONDS,
+  dropPlace,
   EVAC_REQUIRED_SHARE,
-  EXIT_DOOR,
   EYE_OFFSET,
   FLOOD_TIME_FACTOR,
-  floorHeight,
   FUSE_SPOTS,
   GENERATOR_START_MS,
   GENERATOR_TRIP_MS,
@@ -24,14 +23,22 @@ import {
   INTERACT_POINTS,
   INTERACT_RANGE,
   INTERACT_SLACK,
+  LOWER_FLOOR,
+  lowestFloor,
+  MAX_JUMP_HEIGHT,
+  PLAYER_CENTER_Y,
   PUMP_SOLO_WINDOW_MS,
   PUMP_WINDOW_MS,
-  roomAt,
   ROUND_SECONDS_DEFAULT,
   SEQUENCE_LENGTH,
+  SHUT_DOORS,
+  shutOpenings,
+  SLIDING_DOORS,
   SWITCH_COLORS,
   TRIP_FLOOD_SURGE,
   WATER_START,
+  wayThrough,
+  withinReach,
   type Announcement,
   type DoorId,
   type GameView,
@@ -53,6 +60,8 @@ export interface RoundPlayer {
   userId: string;
   /** Capsule centre, as last accepted by the movement validator. */
   position: Point3;
+  /** Which way the body faces (radians), 0 is south. */
+  facing?: number;
   connected: boolean;
 }
 
@@ -98,7 +107,7 @@ export class FacilityRound {
     valveEngaged: false,
     panelEngaged: false,
     exit: 'locked',
-    doors: { generator: 'closed', control: 'closed', pump: 'closed' },
+    doors: { ...SHUT_DOORS },
     radioSpeaker: '',
     stations: [],
     lossReason: 'none',
@@ -117,7 +126,10 @@ export class FacilityRound {
   private generatorTimer = 0;
   private valve: { by: string; until: number } | null = null;
   private panel: { by: string; until: number } | null = null;
-  private readonly doorTimers: Record<DoorId, number> = { generator: 0, control: 0, pump: 0 };
+  private readonly doorTimers = Object.fromEntries(DOOR_IDS.map((id) => [id, 0])) as Record<
+    DoorId,
+    number
+  >;
   private nextIncidentAt = 0;
   private readonly warned = new Set<string>();
   private readonly lastInteractAt = new Map<string, number>();
@@ -163,7 +175,7 @@ export class FacilityRound {
     v.exit = 'locked';
     v.lossReason = 'none';
     v.duration = 0;
-    for (const id of DOOR_IDS) v.doors[id] = 'closed';
+    v.doors = { ...SHUT_DOORS };
     this.radio.start();
     this.flashlights.start();
     this.stations.start(level, this.random);
@@ -209,7 +221,13 @@ export class FacilityRound {
       case 'door.generator':
       case 'door.control':
       case 'door.pump':
+      case 'door.switchroom':
+      case 'door.office':
+      case 'door.pumpoffice':
         this.useDoor(playerId, target.slice(5) as DoorId, now);
+        break;
+      case 'door.hatch':
+        this.useHatch(player);
         break;
       case 'fuse':
         this.takeFuse(playerId);
@@ -241,21 +259,20 @@ export class FacilityRound {
     return HEAVY_ITEMS.fuse && this.view.fuse === 'carried' && this.view.fuseHolder === playerId;
   }
 
-  /** Puts the carried fuse on the floor at the player's feet. */
+  /** Puts the carried fuse on the floor: at the player's feet, or below when over a railing. */
   drop(playerId: string): boolean {
     const v = this.view;
     if (v.fuse !== 'carried' || v.fuseHolder !== playerId) return false;
-    const position = this.find(playerId)?.position;
-    if (position) {
-      v.fusePosition = {
-        x: position.x,
-        y: floorHeight(position.x, position.z) + 0.12,
-        z: position.z,
-      };
+    const player = this.find(playerId);
+    let metres = 0;
+    if (player) {
+      const { position } = player;
+      v.fusePosition = dropPlace(position, player.facing ?? 0);
+      metres = Math.max(0, position.y - PLAYER_CENTER_Y - v.fusePosition.y);
     }
     v.fuse = 'world';
     v.fuseHolder = '';
-    this.options.events.effect({ kind: 'fuse.drop', by: playerId });
+    this.options.events.effect({ kind: 'fuse.drop', by: playerId, metres });
     return true;
   }
 
@@ -311,14 +328,6 @@ export class FacilityRound {
     return this.view.exit === 'open' && inExitZone(position);
   }
 
-  /** Closed doors stop movement on the server too, not only in the client's physics. */
-  blocksMove(from: Point3, to: Point3): boolean {
-    for (const id of DOOR_IDS) {
-      if (this.view.doors[id] !== 'open' && crossesDoor(from, to, DOORS[id])) return true;
-    }
-    return this.view.exit !== 'open' && crossesDoor(from, to, EXIT_DOOR);
-  }
-
   // -------------------------------------------------------------------------
 
   private canReach(position: Point3, target: InteractableId): boolean {
@@ -330,8 +339,10 @@ export class FacilityRound {
       position.z - point.z,
     );
     if (distance > INTERACT_RANGE + INTERACT_SLACK) return false;
-    // Nothing can be used through a shut door (except the door itself).
-    return target.startsWith('door.') || !this.blocksMove(position, point);
+    // Nothing can be used through a wall, a floor or a shut door (except the door itself).
+    const eye = { ...position, y: position.y + EYE_OFFSET };
+    const door = target.startsWith('door.') ? (target.slice(5) as DoorId) : undefined;
+    return withinReach(eye, point, shutOpenings(this.view), door);
   }
 
   /** Where something is right now; null when it is gone. */
@@ -355,6 +366,14 @@ export class FacilityRound {
     }
     doors[id] = 'open';
     this.doorTimers[id] = now + DOOR_AUTO_CLOSE_MS;
+  }
+
+  /** Bolted on the inside: only whoever comes down the shaft can open it, then it stays open. */
+  private useHatch({ id, position }: RoundPlayer) {
+    const doors = this.view.doors;
+    if (doors.hatch === 'open') return;
+    if (position.z < DOORS.hatch.z) doors.hatch = 'open';
+    else this.options.events.notice(id, 'hatch.bolted');
   }
 
   private takeFuse(playerId: string) {
@@ -473,7 +492,7 @@ export class FacilityRound {
   }
 
   private tickDoors(now: number) {
-    for (const id of DOOR_IDS) {
+    for (const id of SLIDING_DOORS) {
       const status = this.view.doors[id];
       if (status === 'locked' && now >= this.doorTimers[id]) this.view.doors[id] = 'closed';
       else if (
@@ -507,7 +526,7 @@ export class FacilityRound {
     const incident = this.pick(INCIDENTS.filter((i) => !(powered && i === 'blackout')));
     const { events } = this.options;
     if (incident === 'lockdown') {
-      const candidates = DOOR_IDS.filter(
+      const candidates = SLIDING_DOORS.filter(
         (id) => this.view.doors[id] === 'closed' || this.doorwayClear(id, DOOR_CLEAR_DISTANCE),
       );
       if (candidates.length === 0) return;
@@ -566,8 +585,9 @@ export class FacilityRound {
 
   private doorwayClear(id: DoorId, distance: number): boolean {
     const d = DOORS[id];
-    for (const p of this.options.players()) {
-      if (Math.hypot(p.position.x - d.x, p.position.z - d.z) < distance) return false;
+    for (const { position: p } of this.options.players()) {
+      const otherFloor = Math.abs(p.y - PLAYER_CENTER_Y - d.y) > 2.5;
+      if (!otherFloor && Math.hypot(p.x - d.x, p.z - d.z) < distance) return false;
     }
     return true;
   }
@@ -591,12 +611,26 @@ export class FacilityRound {
   }
 }
 
-/** Movement check: inside the building, and not through a shut door. */
+/** How far below a floor someone's feet may be reported: slopes, rounding, soft landings. */
+const SINK = 0.6;
+
+/**
+ * Movement check: inside the building, and only through openings that aren't shut. Nobody gets
+ * through a floor or a wall, and nobody climbs the ladder with full hands.
+ */
 export function facilityMoveError(
   round: FacilityRound,
   from: Point3,
   to: Point3,
+  heavy = false,
 ): 'out_of_bounds' | 'blocked' | null {
-  if (roomAt(to.x, to.z, 0.25) === null) return 'out_of_bounds';
-  return round.blocksMove(from, to) ? 'blocked' : null;
+  const feet = to.y - PLAYER_CENTER_Y;
+  const floor = lowestFloor(to.x, to.z, 0.3);
+  if (floor === null || feet < floor - SINK) return 'out_of_bounds';
+  const way = wayThrough(from, to);
+  if (way === null) return 'blocked';
+  if (way !== 'room' && way !== 'well' && shutOpenings(round.view).has(way)) return 'blocked';
+  const climbs =
+    atLadder(to) && to.y > from.y + 0.01 && feet > LOWER_FLOOR + MAX_JUMP_HEIGHT + SINK;
+  return heavy && climbs ? 'blocked' : null;
 }

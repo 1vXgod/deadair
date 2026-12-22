@@ -119,6 +119,15 @@ export function remotePositions(page: Page) {
   );
 }
 
+/** Moves of this player that the server refused. A fair player has none. */
+export function rejectedMoves(page: Page): Promise<string[]> {
+  return page.evaluate(() => [
+    ...(
+      window as unknown as { __deadairNet: { rejectedMoves(): string[] } }
+    ).__deadairNet.rejectedMoves(),
+  ]);
+}
+
 /** How loud the players' voices are on this computer: the highest sample while listening. */
 export function voices(page: Page, ms = 1_600): Promise<number> {
   return page.evaluate(async (ms) => {

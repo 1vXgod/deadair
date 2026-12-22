@@ -1,7 +1,10 @@
 import {
   EYE_OFFSET,
   floorHeight,
+  lowestFloor,
   PLAYER_CENTER_Y,
+  STAIRWELL,
+  UPPER_FLOOR,
   waterHeight,
   type OpeningId,
   type Point3,
@@ -26,14 +29,17 @@ export interface SoundScene {
   at: (t: number) => SoundMoment;
 }
 
-/** Head height at a place, on whatever floor is there. */
-export const head = (x: number, z: number): Point3 => ({
+/** From the floor to the ears. */
+export const HEAD = PLAYER_CENTER_Y + EYE_OFFSET;
+/** Head height at a place. `feet` tells the floors apart; without it, it is the lowest one. */
+export const head = (x: number, z: number, feet = lowestFloor(x, z) ?? 0): Point3 => ({
   x,
-  y: floorHeight(x, z) + PLAYER_CENTER_Y + EYE_OFFSET,
+  y: floorHeight(x, z, feet) + HEAD,
   z,
 });
 const NORTH = 0;
 const EAST = -Math.PI / 2;
+const WEST = Math.PI / 2;
 const OPEN: ReadonlySet<OpeningId> = new Set(['exit']);
 export const DRY = waterHeight(0);
 export const FLOODED = waterHeight(0.55);
@@ -50,8 +56,8 @@ function moment(
 /** There and back between 0 and 1, slow at the turning points. */
 const swing = (t: number, seconds: number) => 0.5 - 0.5 * Math.cos((2 * Math.PI * t) / seconds);
 
-/** Walks along points; `share` 0…1 of the whole way. */
-function along(points: readonly (readonly [number, number])[], share: number): Point3 {
+/** Walks along points (x, z, and the height of the floor); `share` 0…1 of the whole way. */
+function along(points: readonly (readonly [number, number, number])[], share: number): Point3 {
   const lengths = points
     .slice(1)
     .map(([x, z], i) => Math.hypot(x - points[i]![0], z - points[i]![1]));
@@ -61,10 +67,10 @@ function along(points: readonly (readonly [number, number])[], share: number): P
       left -= length;
       continue;
     }
-    const [ax, az] = points[i]!;
-    const [bx, bz] = points[i + 1]!;
+    const [ax, az, from] = points[i]!;
+    const [bx, bz, to] = points[i + 1]!;
     const s = Math.min(1, left / length);
-    return head(ax + (bx - ax) * s, az + (bz - az) * s);
+    return head(ax + (bx - ax) * s, az + (bz - az) * s, from + (to - from) * s);
   }
   return head(...points[0]!);
 }
@@ -74,6 +80,21 @@ const circle = (x: number, z: number, radius: number, t: number) => {
   const a = (2 * Math.PI * t) / ROUND;
   return head(x + Math.sin(a) * radius, z - Math.cos(a) * radius);
 };
+
+/** To and fro on the west side of the generator hall, 5 seconds on each of two floors. */
+const gangway = (t: number, first: number, second: number) =>
+  head(20.4, -3.5 + 4 * swing(t, 5), Math.floor(t / 5) % 2 === 0 ? first : second);
+
+/** From the generator hall over both flights to the gallery. */
+const FLIGHTS: readonly (readonly [number, number, number])[] = [
+  [33.5, -6.5, 0],
+  [STAIRWELL.startX, -6.5, 0],
+  [STAIRWELL.endX, -6.5, STAIRWELL.landing],
+  [42.4, -5, STAIRWELL.landing],
+  [STAIRWELL.endX, -3.5, STAIRWELL.landing],
+  [STAIRWELL.startX, -3.5, UPPER_FLOOR],
+  [33.6, -3.5, UPPER_FLOOR],
+];
 
 /** The tour, in order. Everything happens in the real facility. */
 export const SOUND_SCENES: readonly SoundScene[] = [
@@ -102,9 +123,9 @@ export const SOUND_SCENES: readonly SoundScene[] = [
         EAST,
         along(
           [
-            [6.5, 1],
-            [11, 0],
-            [17, 0],
+            [6.5, 1, 0],
+            [11, 0, 0],
+            [17, 0, 0],
           ],
           swing(t, 18),
         ),
@@ -146,5 +167,27 @@ export const SOUND_SCENES: readonly SoundScene[] = [
       moment(head(0, 29), NORTH, circle(0, 29, 3, t), {
         waterY: Math.floor(t / 5) % 2 === 0 ? DRY : FLOODED,
       }),
+  },
+  {
+    id: 'above',
+    title: 'On the floor above you',
+    expect: 'On your floor for 5 seconds, then on the grate above you: dull and heavy.',
+    seconds: 20,
+    at: (t) => moment(head(20.4, 3, 0), NORTH, gangway(t, 0, UPPER_FLOOR)),
+  },
+  {
+    id: 'below',
+    title: 'On the floor below you',
+    expect: 'On the grate beside you for 5 seconds, then in the hall below: thin, with more echo.',
+    seconds: 20,
+    at: (t) => moment(head(20.4, 3, UPPER_FLOOR), NORTH, gangway(t, UPPER_FLOOR, 0)),
+  },
+  {
+    id: 'stairs',
+    title: 'Up the stairs and past you',
+    expect: 'From below on your right, past you on the landing, and on up to your left. And back.',
+    seconds: 28,
+    at: (t) =>
+      moment(head(44, STAIRWELL.middleZ, STAIRWELL.landing), WEST, along(FLIGHTS, swing(t, 28))),
   },
 ];

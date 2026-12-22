@@ -21,7 +21,7 @@ describe('radio', () => {
 describe('charging stations', () => {
   it('hang on a wall of their room, facing into it', () => {
     for (const s of STATION_SPOTS) {
-      expect(roomAt(s.x, s.z)).toBe(s.room);
+      expect(roomAt(s)).toBe(s.room);
       const r = ROOMS[s.room];
       const front = { x: s.x + Math.sin(s.rotationY), z: s.z + Math.cos(s.rotationY) };
       const wall = Math.min(s.x - r.minX, r.maxX - s.x, s.z - r.minZ, r.maxZ - s.z);

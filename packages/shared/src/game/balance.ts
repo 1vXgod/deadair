@@ -96,6 +96,27 @@ export const STAMINA = {
 /** Whoever carries one of these can't sprint. The spare fuse takes both hands. */
 export const HEAVY_ITEMS = { fuse: true } as const;
 
+/** Stairs. The gentle ramp to the pumps is not one of them. */
+export const STAIRS = {
+  /** Going straight up: this share of the normal speed. */
+  upSpeed: 0.85,
+  /** Sprinting straight up uses this many times the stamina. */
+  upStamina: 1.5,
+  /** Carrying something heavy, up or down: this share of the normal speed. */
+  heavySpeed: 0.7,
+} as const;
+
+/** Metres per second, up and down. Whoever carries something heavy can't climb. */
+export const LADDER_SPEED = 1.6;
+
+export const FALL = {
+  /** Falling this far (metres) hurts: about a jump over the railing of the upper floor. */
+  hurtMetres: 3,
+  /** After that a player limps for so many seconds: slower, and no sprinting. */
+  limpSeconds: 4,
+  limpFactor: 0.6,
+} as const;
+
 /** Basic infected (milestone 3): faster than a walk, slower than a sprint. */
 export const INFECTED_SPEED = 4.4;
 
@@ -170,6 +191,10 @@ export const SOUND = {
   /** `full`: full volume up to here; `silent`: nothing from here on. */
   effects: { full: 2, silent: 30 },
   footsteps: { full: 1, silent: 16 },
+  /** Footsteps on metal stairs and grates carry half as far again. */
+  metalSteps: { full: 1.5, silent: 24 },
+  /** Something heavy falling from one floor to the next. */
+  crash: { full: 2.5, silent: 34 },
   /** Someone out of breath. */
   breath: { full: 1, silent: 12 },
   /** The button of a flashlight. */
@@ -196,6 +221,23 @@ export const SOUND = {
   cornerCutoffFactor: 0.45,
   /** A shut door makes the way round this much less attractive. */
   doorDetourMetres: 14,
+  /** Where a sound comes from, above or below, can be told by its tone. */
+  floors: {
+    /** Up to this difference in height (metres) it counts as the same floor... */
+    same: 1,
+    /** ...and from this one on it is fully above or below. */
+    apart: 4,
+    /** From above: dull and heavy, like steps on the ceiling (low-pass in Hz, bass in decibels)... */
+    aboveCutoff: 1_300,
+    aboveBass: 3,
+    /** ...and never louder than on the own floor. */
+    aboveLevel: 0.75,
+    /** From below: thin, with more echo. */
+    belowBass: -13,
+    belowEcho: 2.4,
+    /** What counts as bass (Hz). */
+    bassBelow: 260,
+  },
   /** Checks per second for walls and doors between a sound and the listener. */
   occlusionHz: 10,
   /** Seconds for volume and tone to follow a change. */

@@ -1,8 +1,38 @@
-import { MeshBasicMaterial, MeshStandardMaterial, Vector2, type Material } from 'three';
+import {
+  DoubleSide,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Vector2,
+  type Material,
+  type Texture,
+} from 'three';
 import type { Surface } from './kit';
 import { facilityTextures } from './textures';
 
 export type FacilityMaterials = Record<Surface, Material>;
+
+/** The flatter you look along a grating, the more its bars close up. */
+function grating(map: Texture): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({
+    map,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    roughness: 0.6,
+    metalness: 0.6,
+    envMapIntensity: 1.1,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      /* glsl */ `#include <map_fragment>
+      float along = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
+      diffuseColor.a = mix(diffuseColor.a, 1.0, smoothstep(0.5, 0.96, along) * 0.9);`,
+    );
+  };
+  return material;
+}
 
 let cached: FacilityMaterials | null = null;
 
@@ -35,6 +65,17 @@ export function facilityMaterials(): FacilityMaterials {
     }),
     dark: new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 }),
     glow: new MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+    grate: grating(t.grate),
+    glass: new MeshStandardMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      opacity: 0.22,
+      roughness: 0.12,
+      metalness: 0.1,
+      envMapIntensity: 2,
+    }),
   };
   return cached;
 }

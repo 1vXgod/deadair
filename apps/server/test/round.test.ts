@@ -9,6 +9,7 @@ import {
   GENERATOR_START_MS,
   GENERATOR_TRIP_MS,
   INTERACT_POINTS,
+  LOWER_FLOOR,
   PLAYER_CENTER_Y,
   PUMP_WINDOW_MS,
   RADIO,
@@ -19,8 +20,9 @@ import {
   SPAWN_POINTS,
   STATION_SPOTS,
   SWITCH_COLORS,
+  UPPER_FLOOR,
+  walkingDistance,
   WATER_START,
-  wayRound,
   type Announcement,
   type InteractableId,
   type Notice,
@@ -118,6 +120,9 @@ class Sim {
   }
 }
 
+/** The middle of a body whose feet are at (x, y, z). */
+const body = (x: number, y: number, z: number): Point3 => ({ x, y: y + PLAYER_CENTER_Y, z });
+
 let sim: Sim;
 beforeEach(() => {
   sim = new Sim(['a', 'b']);
@@ -126,9 +131,8 @@ beforeEach(() => {
 
 describe('layout', () => {
   it('puts every spawn, fuse and document inside the building, never in the generator room', () => {
-    for (const p of SPAWN_POINTS) expect(roomAt(p.x, p.z)).toBe('hall');
-    for (const p of FUSE_SPOTS) expect(roomAt(p.x, p.z)).toBe(p.room);
-    for (const p of DOCUMENT_SPOTS) expect(roomAt(p.x, p.z)).toBe(p.room);
+    for (const p of SPAWN_POINTS) expect(roomAt(p)).toBe('hall');
+    for (const p of [...FUSE_SPOTS, ...DOCUMENT_SPOTS]) expect(roomAt(p)).toBe(p.room);
     expect([...FUSE_SPOTS, ...DOCUMENT_SPOTS].some((s) => s.room === 'generator')).toBe(false);
   });
 });
@@ -157,6 +161,28 @@ describe('fuse', () => {
     expect(sim.view.fusePosition).toMatchObject({ x: 2, z: 3 });
     expect(sim.use('b', 'fuse')).toBe(true);
     expect(sim.view.fuseHolder).toBe('b');
+  });
+
+  it('can be dropped over the railing to someone below, and everyone hears how far it fell', () => {
+    sim.use('a', 'fuse');
+    const a = sim.player('a');
+    a.position = body(21.2, UPPER_FLOOR, 0);
+    a.facing = -Math.PI / 2; // back to the railing
+    sim.round.drop('a');
+    expect(sim.view.fusePosition.y).toBeCloseTo(UPPER_FLOOR + 0.12);
+    expect(sim.effects.at(-1)).toEqual({ kind: 'fuse.drop', by: 'a', metres: 0 });
+    sim.now += 500;
+    expect(sim.round.interact('a', 'fuse', sim.now)).toBe(true);
+    a.facing = Math.PI / 2;
+    sim.round.drop('a');
+    expect(sim.view.fusePosition.y).toBeCloseTo(0.12);
+    expect(sim.view.fusePosition.x).toBeGreaterThan(21.6);
+    const effect = sim.effects.at(-1)!;
+    expect(effect.kind === 'fuse.drop' && effect.metres).toBeCloseTo(UPPER_FLOOR - 0.12);
+    // Out of reach from up here, but not for whoever stands below.
+    expect(sim.round.interact('a', 'fuse', sim.now + 500)).toBe(false);
+    sim.player('b').position = body(21.5, 0, 1);
+    expect(sim.round.interact('b', 'fuse', sim.now + 500)).toBe(true);
   });
 
   it('can only be installed by the player carrying it', () => {
@@ -368,10 +394,77 @@ describe('doors', () => {
     expect(facilityMoveError(sim.round, hall, { ...hall, x: 15, z: -9 })).toBe('out_of_bounds');
   });
 
+  it('are not held open by someone on another floor', () => {
+    sim.use('a', 'door.generator');
+    sim.player('a').position = body(19.6, UPPER_FLOOR, 0); // right above it, on the gallery
+    sim.advance(DOOR_AUTO_CLOSE_MS + 200);
+    expect(sim.view.doors.generator).toBe('closed');
+  });
+
+  it('the hatch opens only from inside the shaft, and then stays open', () => {
+    const { x, z } = DOORS.hatch;
+    const shaft = body(x, LOWER_FLOOR, z - 0.8);
+    const office = body(x, LOWER_FLOOR, z + 0.8);
+    expect(sim.view.doors.hatch).toBe('locked');
+    expect(facilityMoveError(sim.round, office, shaft)).toBe('blocked');
+    sim.player('a').position = office;
+    expect(sim.round.interact('a', 'door.hatch', (sim.now += 500))).toBe(true);
+    expect(sim.view.doors.hatch).toBe('locked');
+    expect(sim.noticesOf('a')).toEqual(['hatch.bolted']);
+    sim.player('b').position = shaft;
+    sim.round.interact('b', 'door.hatch', (sim.now += 500));
+    expect(sim.view.doors.hatch).toBe('open');
+    expect(facilityMoveError(sim.round, office, shaft)).toBeNull();
+    for (const p of sim.players) p.position = spawnCenter(0);
+    sim.advance(DOOR_AUTO_CLOSE_MS * 3);
+    sim.round.interact('b', 'door.hatch', sim.now);
+    expect(sim.view.doors.hatch).toBe('open');
+  });
+
   it('cannot be reached through: nothing behind a shut door can be used', () => {
     sim.round.view.fusePosition = { x: 19.8, y: 1, z: 0 };
     sim.player('a').position = { x: 18.2, y: PLAYER_CENTER_Y, z: 0 };
     expect(sim.round.interact('a', 'fuse', sim.now + 500)).toBe(false);
+  });
+});
+
+describe('two floors', () => {
+  const error = (from: Point3, to: Point3, heavy = false) =>
+    facilityMoveError(sim.round, from, to, heavy);
+
+  it('are joined by the stairs, the open middle of the hall and the ladder, and nothing else', () => {
+    // Up the first flight and round the landing.
+    expect(error(body(34.6, 0, -6.5), body(35.4, 0, -6.5))).toBeNull();
+    expect(error(body(37, 0, -6.5), body(38, 0.5, -6.5))).toBeNull();
+    expect(error(body(35.4, UPPER_FLOOR, -3.5), body(34.6, UPPER_FLOOR, -3.5))).toBeNull();
+    // Over the railing, but not through the grate or a ceiling.
+    expect(error(body(22, 4.6, 0), body(22, 3.9, 0))).toBeNull();
+    expect(error(body(20, 4.6, 0), body(20, 3.9, 0))).toBe('blocked');
+    expect(error(body(27, 4.6, 14), body(27, 3.9, 14))).toBe('out_of_bounds');
+    // Through the wall from the hall below into the stairwell.
+    expect(error(body(34.6, 0, -4), body(35.4, 0, -4))).not.toBeNull();
+    // Down the shaft, and out of the building through its side.
+    expect(error(body(21, UPPER_FLOOR, 24), body(21, UPPER_FLOOR, 25))).toBeNull();
+    expect(error(body(21, 2, 25.3), body(21, 1.4, 25.3))).toBeNull();
+    expect(error(body(21, 2, 25.3), body(21, 2, 24))).toBe('out_of_bounds');
+  });
+
+  it('nobody climbs the ladder with full hands, going down is fine', () => {
+    const [low, high] = [body(21, 1, 25.3), body(21, 1.3, 25.3)];
+    expect(error(low, high)).toBeNull();
+    expect(error(low, high, true)).toBe('blocked');
+    expect(error(high, low, true)).toBeNull();
+    // A jump at the bottom is not climbing.
+    const floor = body(21, LOWER_FLOOR, 25.3);
+    expect(error(floor, { ...floor, y: floor.y + 1 }, true)).toBeNull();
+  });
+
+  it('nothing is used through the floor', () => {
+    sim.round.view.fusePosition = { x: 20, y: UPPER_FLOOR - 1.2, z: 5 };
+    sim.player('a').position = body(20, UPPER_FLOOR, 5);
+    expect(sim.round.interact('a', 'fuse', (sim.now += 500))).toBe(false);
+    sim.player('b').position = body(20, 2, 5);
+    expect(sim.round.interact('b', 'fuse', (sim.now += 500))).toBe(true);
   });
 });
 
@@ -384,8 +477,10 @@ describe('incidents and rounds', () => {
       s.advance(340_000, 250);
       for (const e of s.effects) if (e.kind === 'incident') seen.add(e.incident);
       s.advance(DOOR_LOCKDOWN_MS + 250, 250);
+      const { hatch, ...doors } = s.view.doors;
+      expect(hatch).toBe('locked'); // nobody opened it, and it is no lockdown
       if (s.view.phase === 'playing') {
-        expect(Object.values(s.view.doors).filter((d) => d === 'locked').length).toBeLessThan(2);
+        expect(Object.values(doors).filter((d) => d === 'locked').length).toBeLessThan(2);
       }
     }
     expect([...seen].sort()).toEqual(['blackout', 'lockdown', 'steam', 'tremor']);
@@ -558,11 +653,19 @@ describe('radio', () => {
         rooms.add(p.room);
         for (const other of spots) {
           if (p === other) continue;
-          expect(wayRound(p, other, new Set())!.length).toBeGreaterThanOrEqual(RADIO.stationsApart);
+          expect(walkingDistance(p, other)).toBeGreaterThanOrEqual(RADIO.stationsApart);
         }
       }
     }
-    expect([...rooms].sort()).toEqual(['control', 'generator', 'hall', 'pump']);
+    expect([...rooms].sort()).toEqual([
+      'control',
+      'generator',
+      'hall',
+      'office',
+      'pump',
+      'pumpoffice',
+      'switchroom',
+    ]);
   });
 
   it('moves the stations from round to round', () => {

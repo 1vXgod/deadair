@@ -9,6 +9,7 @@ import { buildHandset } from './facility/radio-models';
 import { buildTorch, buildTorchGlass } from './facility/torch-model';
 import { TorchBeam } from './facility/TorchBeam';
 import type { TorchPose } from './net/live-poses';
+import { RUNG } from './walker';
 
 // A facility worker: hi-vis orange suit, hard hat, respirator, air pack. Faces +z,
 // feet at y = 0, 1.8 m tall. Eight limbs move; everything else is one mesh per surface.
@@ -78,7 +79,7 @@ function buildShin(kit: Kit) {
 }
 
 export interface WorkerPose {
-  /** Metres per second, measured. */
+  /** Metres per second, measured: along the floor, or up and down the ladder. */
   speed: number;
   state: MovementState;
 }
@@ -115,9 +116,17 @@ export function Worker({
     const delta = Math.min(rawDelta, 0.1);
     const { speed, state: movement } = pose.current;
     const airborne = movement === 'jump' || movement === 'fall';
-    effort.current = MathUtils.damp(effort.current, Math.min(1, speed / 5.8), 9, delta);
+    const climbing = movement === 'climb';
+    effort.current = MathUtils.damp(
+      effort.current,
+      climbing ? 0 : Math.min(1, speed / 5.8),
+      9,
+      delta,
+    );
     const e = effort.current;
-    phase.current += delta * (speed > 0.2 ? 3.4 + speed * 1.55 : 0);
+    // On the ladder one hand and one foot move per rung.
+    if (climbing) phase.current += (delta * speed * Math.PI) / RUNG;
+    else phase.current += delta * (speed > 0.2 ? 3.4 + speed * 1.55 : 0);
     const p = phase.current;
     const t = state.clock.elapsedTime;
     const swing = Math.min(1, e * 1.7) * 0.72;
@@ -134,16 +143,31 @@ export function Worker({
       const s = Math.sin(p + (side > 0 ? Math.PI : 0));
       const leg = legs.current[i];
       const knee = knees.current[i];
-      if (leg) leg.rotation.x = airborne ? (side > 0 ? -0.65 : 0.1) : -s * swing;
+      if (leg) {
+        leg.rotation.x = climbing
+          ? -0.75 - s * 0.45
+          : airborne
+            ? side > 0
+              ? -0.65
+              : 0.1
+            : -s * swing;
+      }
       if (knee) {
-        knee.rotation.x = airborne
-          ? 0.8
-          : Math.max(0, Math.cos(p + (side > 0 ? 0 : Math.PI))) * swing * 1.45;
+        knee.rotation.x = climbing
+          ? 1 + s * 0.5
+          : airborne
+            ? 0.8
+            : Math.max(0, Math.cos(p + (side > 0 ? 0 : Math.PI))) * swing * 1.45;
       }
       const arm = arms.current[i];
       const elbow = elbows.current[i];
       if (!arm || !elbow) continue;
-      if (carrying) {
+      if (climbing) {
+        // The hand on the other side of the foot that steps up.
+        arm.rotation.x = -2.35 + s * 0.4;
+        arm.rotation.z = -side * 0.1;
+        elbow.rotation.x = -0.55 - s * 0.35;
+      } else if (carrying) {
         arm.rotation.x = -0.72 + s * 0.04;
         arm.rotation.z = -side * 0.12;
         elbow.rotation.x = -0.95;

@@ -1,6 +1,8 @@
 import { Client, type Room } from '@colyseus/sdk';
 import {
   DEVICES,
+  DOOR_FIELDS,
+  DOOR_IDS,
   DOOR_STATUSES,
   documentPayloadSchema,
   EXIT_STATUSES,
@@ -22,6 +24,8 @@ import {
   type Announcement,
   type ChatEntry,
   type Device,
+  type DoorId,
+  type GameView,
   type InteractableId,
   type Notice,
   type WorldEffect,
@@ -33,9 +37,9 @@ import {
 import { create } from 'zustand';
 import { api, isApiError, realtimeEndpoint, type ClientErrorCode } from '../../lib/api';
 import { gameSignals, resetGameStore, useGameStore, worldFx } from '../game-store';
-import { SnapshotBuffer } from './interpolation';
+import { SnapshotBuffer, type Pose } from './interpolation';
 import { liveBodies } from './live-poses';
-import { parseNetSim, simulate, type NetSim } from './netsim';
+import { parseNetSim, SlowLine } from './netsim';
 import { setMyStamina } from '../stamina';
 import { FULL_RADIO, setRadio } from './radio-store';
 import { resetTorch, torchFromServer } from './torch-store';
@@ -116,7 +120,7 @@ interface PlayerSchema extends Omit<PlayerView, 'sessionId'> {
   exhausted: boolean;
 }
 /** Mirror of the server's GameState: enumerations as indexes, positions in centimetres. */
-interface GameSchema {
+interface GameSchema extends Record<(typeof DOOR_FIELDS)[DoorId], number> {
   phase: number;
   round: number;
   roundSeconds: number;
@@ -134,9 +138,6 @@ interface GameSchema {
   valveEngaged: boolean;
   panelEngaged: boolean;
   exit: number;
-  doorGenerator: number;
-  doorControl: number;
-  doorPump: number;
   radioSpeaker: string;
   stations: Iterable<{ spot: number; user: string; device: number }>;
   lossReason: number;
@@ -205,10 +206,12 @@ class RoomConnection {
   private reconnectedTimer: ReturnType<typeof setTimeout> | undefined;
   private playersSignature = '';
   readonly buffers = new Map<string, SnapshotBuffer>();
-  readonly netsim: NetSim | null = parseNetSim(
+  private readonly netsim = parseNetSim(
     typeof location === 'undefined' ? '' : location.search,
     import.meta.env.DEV,
   );
+  private readonly upstream = new SlowLine(this.netsim);
+  private readonly downstream = new SlowLine(this.netsim);
   /** Server position the local player must move to (spawn, restore or correction). */
   pendingTeleport: { x: number; y: number; z: number } | null = null;
   /** Moves the server refused (for the browser tests: a fair player has none). */
@@ -313,7 +316,7 @@ class RoomConnection {
     const key = `${message.x},${message.y},${message.z},${message.yaw},${message.state},${pose.exhausted}`;
     if (key === this.lastSent) return;
     this.lastSent = key;
-    simulate(this.netsim, () => room.send(ROOM_MESSAGES.move, message));
+    this.upstream.send(() => room.send(ROOM_MESSAGES.move, message));
   }
 
   sendChat(text: string) {
@@ -428,6 +431,8 @@ class RoomConnection {
           startedAt: now,
           until: now + effect.durationMs,
         };
+      } else if (effect.kind === 'fuse.drop') {
+        worldFx.fuseFall = { startedAt: now, metres: effect.metres };
       }
       gameSignals.emit(effect);
     });
@@ -490,9 +495,12 @@ class RoomConnection {
     if (signature === this.gameSignature) return;
     this.gameSignature = signature;
     const at = <T>(list: readonly T[], index: number): T => list[index] ?? list[0]!;
+    const phase = at(GAME_PHASES, g.phase);
+    // A new round puts everyone somewhere else: nobody walks there.
+    if (phase !== useGameStore.getState().view.phase) this.buffers.clear();
     useGameStore.setState({
       view: {
-        phase: at(GAME_PHASES, g.phase),
+        phase,
         round: g.round,
         roundSeconds: g.roundSeconds,
         timeLeft: g.timeLeft,
@@ -511,11 +519,9 @@ class RoomConnection {
         valveEngaged: g.valveEngaged,
         panelEngaged: g.panelEngaged,
         exit: at(EXIT_STATUSES, g.exit),
-        doors: {
-          generator: at(DOOR_STATUSES, g.doorGenerator),
-          control: at(DOOR_STATUSES, g.doorControl),
-          pump: at(DOOR_STATUSES, g.doorPump),
-        },
+        doors: Object.fromEntries(
+          DOOR_IDS.map((id) => [id, at(DOOR_STATUSES, g[DOOR_FIELDS[id]])]),
+        ) as GameView['doors'],
         radioSpeaker: g.radioSpeaker,
         stations: [...g.stations].map(({ spot, user, device }) => ({
           spot,
@@ -533,6 +539,7 @@ class RoomConnection {
     this.syncGame(state.game);
     const views: PlayerView[] = [];
     const seen = new Set<string>();
+    const poses: [SnapshotBuffer, Pose][] = [];
     state.players.forEach((p, sessionId) => {
       seen.add(sessionId);
       views.push({
@@ -571,8 +578,11 @@ class RoomConnection {
         yaw: dequantizeYaw(p.yaw),
         state: p.state,
       };
-      const target = buffer;
-      simulate(this.netsim, () => target.push(this.netsim ? performance.now() : now, pose));
+      poses.push([buffer, pose]);
+    });
+    this.downstream.send(() => {
+      const at = this.netsim ? performance.now() : now;
+      for (const [buffer, pose] of poses) buffer.push(at, pose);
     });
     for (const id of this.buffers.keys()) if (!seen.has(id)) this.buffers.delete(id);
 

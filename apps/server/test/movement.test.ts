@@ -1,14 +1,22 @@
 import {
+  FALL,
+  floorHeight,
   freshStamina,
+  LADDER_SPEED,
+  LOWER_FLOOR,
   maySprint,
   NETWORK_TICK_HZ,
+  PLAYER_CENTER_Y,
   quantizePosition,
   restStamina,
   SPAWN_CENTER,
   spendStamina,
   SPRINT_SPEED,
+  STAIRS,
   STAMINA,
+  STAIRWELL,
   travelSeconds,
+  UPPER_FLOOR,
   WALK_SPEED,
   walkSpeed,
 } from '@deadair/shared';
@@ -243,6 +251,108 @@ describe('stamina on the server', () => {
     expect(track.stamina.level).toBeLessThan(1);
     passTime(track, 4_000);
     expect(track.stamina.level).toBe(1);
+  });
+});
+
+describe('stairs, the ladder and falls on the server', () => {
+  const { startX, endX } = STAIRWELL;
+  /** Someone on the first flight of the stairs, `x` metres east. */
+  const onStairs = (x: number): Vec3 => ({
+    x,
+    y: floorHeight(x, -6.5, STAIRWELL.landing) + PLAYER_CENTER_Y,
+    z: -6.5,
+  });
+  const at = (x: number, feet: number, z: number): Vec3 => ({ x, y: feet + PLAYER_CENTER_Y, z });
+
+  /**
+   * Goes up the same flight again and again at `speed`; coming down costs nothing here. Returns the
+   * metres that the server let through and what is left of the stamina.
+   */
+  function climb(speed: number, seconds: number, heavy = false) {
+    const track = createTrack(onStairs(startX), 0);
+    let metres = 0;
+    const step = speed / NETWORK_TICK_HZ;
+    for (let i = 1; i <= seconds * NETWORK_TICK_HZ; i++) {
+      if (track.position.x + step > endX) track.position = onStairs(startX);
+      const next = onStairs(track.position.x + step);
+      if (validateMove(track, next, 'run', i * TICK_MS, undefined, heavy).ok) metres += step;
+    }
+    return { metres, left: track.stamina.level };
+  }
+
+  it('sprinting up the stairs costs half as much again as on the level', () => {
+    const up = climb(SPRINT_SPEED * STAIRS.upSpeed, 3).left;
+    const track = createTrack({ x: 0, y: GROUND_Y, z: 0 }, 0);
+    run(track, SPRINT_SPEED, 3 * NETWORK_TICK_HZ);
+    expect((1 - up) / (1 - track.stamina.level)).toBeGreaterThan(STAIRS.upStamina * 0.9);
+    expect((1 - up) / (1 - track.stamina.level)).toBeLessThan(STAIRS.upStamina * 1.1);
+  });
+
+  it('nobody gets up faster than the stairs allow, least of all with full hands', () => {
+    const slowed = WALK_SPEED * STAIRS.upSpeed * STAIRS.heavySpeed;
+    // Besides the short allowance for delays.
+    expect(climb(slowed, 20, true).metres).toBeGreaterThan(slowed * 18.5);
+    expect(climb(WALK_SPEED, 20, true).metres).toBeLessThan(slowed * 1.06 * 20 + 6);
+    expect(climb(SPRINT_SPEED, 20, true).metres).toBeLessThan(slowed * 1.06 * 20 + 6);
+  });
+
+  it('lets people climb the ladder at its own speed and not much faster', () => {
+    const climbed = (speed: number, seconds: number, tired: boolean) => {
+      const track = createTrack(at(21, LOWER_FLOOR, 25), 0);
+      if (tired) spendStamina(track.stamina, 1);
+      for (let i = 1; i <= seconds * NETWORK_TICK_HZ; i++) {
+        const y = Math.min(UPPER_FLOOR + PLAYER_CENTER_Y, track.position.y + speed / 20);
+        const result = validateMove(track, { ...track.position, y }, 'climb', i * TICK_MS);
+        if (!tired) expect(result.ok).toBe(true);
+      }
+      return track.position.y - PLAYER_CENTER_Y - LOWER_FLOOR;
+    };
+    const whole = UPPER_FLOOR - LOWER_FLOOR;
+    expect(climbed(LADDER_SPEED, whole / LADDER_SPEED + 0.1, false)).toBeCloseTo(whole, 2);
+    expect(climbed(LADDER_SPEED * 2, 2, true)).toBeLessThan(LADDER_SPEED * 2 + 1.2);
+  });
+
+  it('believes a jump over the railing, and then a limp instead of a sprint', () => {
+    const fall = (feet: number) => {
+      const track = createTrack(at(22, feet, 0), 0);
+      let now = 0;
+      for (let y = feet - 0.4; y > 0; y -= 0.4) {
+        validateMove(track, at(22, y, 0), 'fall', (now += TICK_MS));
+      }
+      expect(validateMove(track, at(22, 0, 0), 'idle', (now += TICK_MS)).ok).toBe(true);
+      const start = track.position.x;
+      for (let i = 0; i < 3 * NETWORK_TICK_HZ; i++) {
+        const next = { ...track.position, x: track.position.x + SPRINT_SPEED / NETWORK_TICK_HZ };
+        validateMove(track, next, 'run', (now += TICK_MS));
+      }
+      return track.position.x - start;
+    };
+    // Besides what the allowances for delays give once.
+    const spare = WALK_SPEED + STAMINA.graceSeconds * (SPRINT_SPEED - WALK_SPEED);
+    expect(fall(UPPER_FLOOR)).toBeLessThan(3 * WALK_SPEED * FALL.limpFactor * 1.06 + spare);
+    expect(fall(STAIRWELL.landing)).toBeGreaterThan(SPRINT_SPEED * 2.8);
+  });
+
+  it('believes nobody who claims to stand in the air: the upper floor needs the stairs', () => {
+    for (const state of ['idle', 'jump', 'climb', 'walk'] as const) {
+      const track = createTrack(at(27, 0, 3), 0);
+      for (let i = 1; i <= 400; i++) {
+        validateMove(track, { ...track.position, y: track.position.y + 0.2 }, state, i * TICK_MS);
+      }
+      expect(track.position.y - PLAYER_CENTER_Y, state).toBeLessThan(UPPER_FLOOR - 0.7);
+    }
+  });
+
+  it('puts whoever gets out of the building back where they last stood', () => {
+    const outside = () => 'out_of_bounds' as const;
+    const track = createTrack(at(22, UPPER_FLOOR, 5.6), 0);
+    expect(validateMove(track, at(22, 4, 5.2), 'fall', 100).ok).toBe(true);
+    expect(validateMove(track, at(22, 3, 5.2), 'fall', 150).ok).toBe(true);
+    expect(validateMove(track, at(22, -2, 5.2), 'fall', 300, outside)).toEqual({
+      ok: false,
+      reason: 'out_of_bounds',
+    });
+    expect(track.position).toEqual(at(22, UPPER_FLOOR, 5.6));
   });
 });
 

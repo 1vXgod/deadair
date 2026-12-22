@@ -1,7 +1,14 @@
 import {
+  atLadder,
+  FALL,
+  footing,
   freshStamina,
+  groundAt,
+  groundHeight,
+  LADDER_SPEED,
   MAX_JUMP_HEIGHT,
   maySprint,
+  PLAYER_CENTER_Y,
   RESPAWN_Y,
   restStamina,
   SPAWN_CENTER,
@@ -13,6 +20,7 @@ import {
   WORLD_HALF_SIZE,
   WORLD_MAX_Y,
   WORLD_MIN_Y,
+  type Footing,
   type MovementState,
   type Stamina,
 } from '@deadair/shared';
@@ -28,7 +36,8 @@ import {
  * Stamina is counted from the distance too, never from what the client claims: walking
  * speed is free, and every metre beyond it is sprinting that has to be paid for. The
  * server's count is a little kinder than the client's own (see `rest`), so an honest
- * client always stops sprinting before the server would have to correct it.
+ * client always stops sprinting before the server would have to correct it. Stairs, the
+ * ladder and a hurt leg change the price of a metre the same way as on the client.
  */
 
 /** 25% over sprint speed absorbs timing jitter and physics rounding. */
@@ -53,6 +62,13 @@ export const DISTANCE_SLACK = 0.5;
 export const TELEPORT_DISTANCE = 6;
 /** Height above the last grounded point a jump may reach (includes step-up). */
 export const MAX_RISE = MAX_JUMP_HEIGHT + 0.6;
+/**
+ * Standing on something is believed up to this height above the floor: nothing people can climb
+ * onto is higher. Two metres more would reach the upper floor.
+ */
+export const PROP_HEIGHT = 2.6;
+/** The server lets a limp end this much earlier (seconds): updates arrive unevenly. */
+const LIMP_HEAD_START = 0.5;
 /** Edge margin: the plaza is walled at ±WORLD_HALF_SIZE; allow the capsule radius and rounding. */
 export const BOUNDS_MARGIN = 1;
 
@@ -69,6 +85,14 @@ export interface MovementTrack {
   position: Vec3;
   /** Height of the last position reported while on the ground. */
   groundY: number;
+  /** Where they last stood. Whoever leaves the building somehow is put back here. */
+  safe: Vec3;
+  /** Highest point since they last stood. */
+  fallFrom: number;
+  /** Server time (ms) until which they limp after a fall. */
+  limpUntil: number;
+  /** How hard the ground under them makes sprinting: 1, more up a staircase. */
+  strain: number;
   /** Remaining horizontal distance budget, metres. */
   budget: number;
   /** Server time (ms) of the last update, accepted or not. */
@@ -94,6 +118,10 @@ export function createTrack(position: Vec3, now: number): MovementTrack {
   return {
     position: { ...position },
     groundY: position.y,
+    safe: { ...position },
+    fallFrom: position.y,
+    limpUntil: 0,
+    strain: 1,
     budget: 0,
     lastAt: now,
     stamina: freshStamina(),
@@ -128,7 +156,8 @@ function breathe(track: MovementTrack, now: number) {
   const seconds = Math.max(0, now - track.apparentAt) / 1000;
   track.apparentAt = now;
   if (track.gait === 'run') {
-    spendStamina(track.apparent, (seconds * APPARENT_DRAIN) / STAMINA.sprintSeconds);
+    const drain = APPARENT_DRAIN * track.strain;
+    spendStamina(track.apparent, (seconds * drain) / STAMINA.sprintSeconds);
   } else {
     restStamina(track.apparent, seconds, track.gait === 'stand');
   }
@@ -142,15 +171,21 @@ export function apparentStamina({ stamina, apparent, winded }: MovementTrack) {
   };
 }
 
-/** Pays for `metres`. False when that was a sprint this player can't do now. */
-function payForMove(track: MovementTrack, metres: number, now: number, heavy: boolean): boolean {
+/** Pays for `metres` on the level. False when that was a sprint this player can't do now. */
+function payForMove(
+  track: MovementTrack,
+  metres: number,
+  now: number,
+  heavy: boolean,
+  strain: number,
+): boolean {
   const sprinted = Math.max(0, metres - track.walk) / (SPRINT_SPEED - WALK_SPEED);
-  const allowed = maySprint(track.stamina, heavy);
+  const allowed = maySprint(track.stamina, heavy) && now >= track.limpUntil;
   if (!allowed && sprinted > track.grace) return false;
   track.walk = Math.max(0, track.walk - metres);
   if (sprinted > 0 && allowed) {
     track.countedAt = now;
-    spendStamina(track.stamina, sprinted / STAMINA.sprintSeconds);
+    spendStamina(track.stamina, (sprinted * strain) / STAMINA.sprintSeconds);
   } else {
     track.grace -= sprinted;
     rest(track, now);
@@ -159,13 +194,42 @@ function payForMove(track: MovementTrack, metres: number, now: number, heavy: bo
 }
 
 const AIRBORNE: ReadonlySet<MovementState> = new Set(['jump', 'fall']);
+const LEVEL: Footing = { speed: 1, stamina: 1 };
+
+/** On a floor, a prop or the ladder, as far as the building allows it. */
+function stands(at: Vec3, state: MovementState): boolean {
+  if (AIRBORNE.has(state)) return false;
+  if (atLadder(at, 0.2)) return true;
+  const feet = at.y - PLAYER_CENTER_Y;
+  const ground = groundAt(at.x, at.z, feet, 0.4);
+  return !ground || feet - groundHeight(ground, at.x, at.z) <= PROP_HEIGHT;
+}
+
+/**
+ * What this move costs, as metres of walking on the level: stairs and full hands make it dearer,
+ * and so does every metre up the ladder.
+ */
+function price(from: Vec3, to: Vec3, state: MovementState, heavy: boolean) {
+  const [dx, dz] = [to.x - from.x, to.z - from.z];
+  const horizontal = Math.hypot(dx, dz);
+  if (AIRBORNE.has(state)) return { metres: horizontal, strain: LEVEL.stamina };
+  if (atLadder(from) && atLadder(to)) {
+    const up = Math.max(0, to.y - from.y);
+    return { metres: horizontal + (up * WALK_SPEED) / LADDER_SPEED, strain: LEVEL.stamina };
+  }
+  const middle = { x: from.x + dx / 2, z: from.z + dz / 2 };
+  const feet = (from.y + to.y) / 2 - PLAYER_CENTER_Y;
+  const { speed, stamina } = footing(middle.x, middle.z, feet, dx, dz, heavy);
+  return { metres: horizontal / speed, strain: stamina };
+}
 
 export type MoveResult = { ok: true } | { ok: false; reason: MoveRejection };
 
 /**
  * Checks `next` against the track and, when accepted, advances the track. A rejected
- * update leaves the position unchanged (the caller corrects the client to it).
- * `site` adds the building's own rules (walls, shut doors) once the speed is legal.
+ * update leaves the position unchanged, except that whoever got out of the building is put
+ * back where they last stood (the caller corrects the client to the track's position).
+ * `site` adds the building's own rules (walls, floors, shut doors) once the speed is legal.
  * `heavy`: carries something that rules out sprinting.
  */
 export function validateMove(
@@ -183,7 +247,11 @@ export function validateMove(
     MAX_BUDGET_SECONDS * MAX_HORIZONTAL_SPEED,
   );
   track.walk = Math.min(
-    track.walk + elapsed * walkSpeed(track.stamina) * WALK_MARGIN,
+    track.walk +
+      elapsed *
+        walkSpeed(track.stamina) *
+        WALK_MARGIN *
+        (now < track.limpUntil ? FALL.limpFactor : 1),
     MAX_BUDGET_SECONDS * WALK_SPEED,
   );
   track.grace = Math.min(
@@ -197,12 +265,12 @@ export function validateMove(
     next.y < WORLD_MIN_Y ||
     next.y > WORLD_MAX_Y
   ) {
-    return { ok: false, reason: 'out_of_bounds' };
+    return putBack(track);
   }
 
   // A player who fell off the world respawns at the spawn point: the one legal jump.
   if (track.position.y < RESPAWN_Y + 2 && distance(next, SPAWN_CENTER) < 1.5) {
-    accept(track, next, state, 0);
+    accept(track, next, state, 0, now);
     return { ok: true };
   }
 
@@ -217,11 +285,14 @@ export function validateMove(
     return { ok: false, reason: 'too_high' };
   }
   const siteError = site?.(track.position, next);
+  if (siteError === 'out_of_bounds') return putBack(track);
   if (siteError) return { ok: false, reason: siteError };
-  if (!payForMove(track, horizontal, now, heavy)) return { ok: false, reason: 'too_fast' };
+  const { metres, strain } = price(track.position, next, state, heavy);
+  if (!payForMove(track, metres, now, heavy, strain)) return { ok: false, reason: 'too_fast' };
   breathe(track, now);
+  track.strain = strain;
   if (!AIRBORNE.has(state)) {
-    track.gait = state === 'run' ? 'run' : state === 'walk' ? 'walk' : 'stand';
+    track.gait = state === 'run' ? 'run' : state === 'idle' ? 'stand' : 'walk';
   }
   if (state === 'jump' && !track.jumping) {
     spendStamina(track.stamina, STAMINA.jumpCost);
@@ -229,16 +300,40 @@ export function validateMove(
   }
   track.jumping = state === 'jump';
 
-  accept(track, next, state, horizontal);
+  accept(track, next, state, horizontal, now);
   return { ok: true };
 }
 
-function accept(track: MovementTrack, next: Vec3, state: MovementState, spent: number) {
+/** Out of the building, whatever the reason: back to where they last stood. */
+function putBack(track: MovementTrack): MoveResult {
+  track.position = { ...track.safe };
+  track.groundY = track.safe.y;
+  track.fallFrom = track.safe.y;
+  return { ok: false, reason: 'out_of_bounds' };
+}
+
+function accept(
+  track: MovementTrack,
+  next: Vec3,
+  state: MovementState,
+  spent: number,
+  now: number,
+) {
   track.budget = Math.max(-DISTANCE_SLACK, track.budget - spent);
   track.position = { ...next };
-  // Grounded reports set the reference height for the next jump. While airborne the
-  // reference only ever moves down (landing lower), so chaining jumps gains nothing.
-  if (!AIRBORNE.has(state) || next.y < track.groundY) track.groundY = next.y;
+  // Standing sets the reference height for the next jump. In the air the reference only
+  // ever moves down (landing lower), so chaining jumps gains nothing.
+  if (!stands(next, state)) {
+    track.groundY = Math.min(track.groundY, next.y);
+    track.fallFrom = Math.max(track.fallFrom, next.y);
+    return;
+  }
+  if (track.fallFrom - next.y >= FALL.hurtMetres) {
+    track.limpUntil = now + (FALL.limpSeconds - LIMP_HEAD_START) * 1000;
+  }
+  track.groundY = next.y;
+  track.fallFrom = next.y;
+  track.safe = { ...next };
 }
 
 function distance(a: Vec3, b: Vec3): number {

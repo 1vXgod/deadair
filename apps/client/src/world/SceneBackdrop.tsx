@@ -4,7 +4,7 @@ import { Suspense, use, useRef, useState } from 'react';
 import { useEffectiveSettings } from '../stores/settings';
 import { AdaptiveResolution, CinematicCamera } from './cinematic';
 import { PostFX } from './effects/PostFX';
-import { loadDisplayFont } from './facility/decals';
+import { loadDisplayFont } from './facility/paint';
 import { Facility } from './facility/Facility';
 import { FrameCap } from './FrameCap';
 import { qualityPreset } from './quality';

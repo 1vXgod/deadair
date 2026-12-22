@@ -28,6 +28,28 @@ export type ExitStatus = (typeof EXIT_STATUSES)[number];
 export const DOOR_STATUSES = ['closed', 'open', 'locked'] as const;
 export type DoorStatus = (typeof DOOR_STATUSES)[number];
 
+/** The field of the synced state that holds each door. */
+export const DOOR_FIELDS = {
+  generator: 'doorGenerator',
+  control: 'doorControl',
+  pump: 'doorPump',
+  switchroom: 'doorSwitchroom',
+  office: 'doorOffice',
+  pumpoffice: 'doorPumpoffice',
+  hatch: 'doorHatch',
+} as const satisfies Record<DoorId, string>;
+
+/** Between rounds: everything shut, the hatch bolted. */
+export const SHUT_DOORS: Readonly<Record<DoorId, DoorStatus>> = {
+  generator: 'closed',
+  control: 'closed',
+  pump: 'closed',
+  switchroom: 'closed',
+  office: 'closed',
+  pumpoffice: 'closed',
+  hatch: 'locked',
+};
+
 export const LOSS_REASONS = ['none', 'time', 'flood'] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];
 
@@ -123,6 +145,9 @@ export const NOTICES = [
   'exit.systemsOffline',
   'exit.open',
   'door.locked',
+  'hatch.bolted',
+  'fall.hurt',
+  'ladder.fullHands',
   'radio.busy',
   'radio.empty',
   'radio.recharged',
@@ -164,7 +189,8 @@ export type WorldEffect =
   | { kind: 'valve'; by: string }
   | { kind: 'panel'; by: string }
   | { kind: 'fuse.pickup'; by: string }
-  | { kind: 'fuse.drop'; by: string }
+  /** `metres`: how far it fell, over a railing or an edge. */
+  | { kind: 'fuse.drop'; by: string; metres: number }
   | { kind: 'fuse.install'; by: string }
   | { kind: 'incident'; incident: Incident; durationMs: number };
 

@@ -34,7 +34,8 @@ export const SPAWN_CENTER = {
 /** Highest a jump can lift the feet above the take-off point: v² / 2g ≈ 1.02 m. */
 export const MAX_JUMP_HEIGHT = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 
-export const MOVEMENT_STATES = ['idle', 'walk', 'run', 'jump', 'fall'] as const;
+/** 'climb': on a ladder. */
+export const MOVEMENT_STATES = ['idle', 'walk', 'run', 'jump', 'fall', 'climb'] as const;
 export type MovementState = (typeof MOVEMENT_STATES)[number];
 
 /** Client → server position updates and server → client patches, per second. */

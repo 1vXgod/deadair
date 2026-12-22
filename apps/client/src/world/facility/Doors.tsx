@@ -1,4 +1,4 @@
-import { DOOR_IDS, DOORS, EXIT_DOOR, type DoorId, type DoorSpec } from '@deadair/shared';
+import { DOORS, EXIT_DOOR, SLIDING_DOORS, type DoorId, type DoorSpec } from '@deadair/shared';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, useRef } from 'react';
@@ -124,13 +124,70 @@ function InteriorDoor({ id }: { id: DoorId }) {
   );
 }
 
+const HATCH = DOORS.hatch;
+
+/** The steel plate at the bottom of the service shaft; the bolt is on the shaft side (-z). */
+function buildHatch(kit: Kit) {
+  const { width: w, height: h } = HATCH;
+  kit.box('paint', '#7a4038', [w + 0.06, h, 0.1], [0, h / 2, 0], { bevel: 0.02 });
+  for (const s of [-1, 1]) {
+    for (const y of [0.34, 1.02, 1.7]) {
+      kit.box('steel', '#8b9099', [w - 0.04, 0.09, 0.03], [0, y, s * 0.06], { bevel: 0.01 });
+    }
+    kit.box('hazard', '#ffffff', [w - 0.02, 0.16, 0.02], [0, 0.12, s * 0.056], { bevel: 0.004 });
+    kit.box('steel', '#a9afb9', [0.04, 0.34, 0.05], [w / 2 - 0.16, 1.36, s * 0.1], { bevel: 0.01 });
+  }
+  for (const x of [0.06, 0.4]) {
+    kit.box('steel', '#4a4f58', [0.07, 0.13, 0.06], [x, 1.1, -0.09], { bevel: 0.01 });
+  }
+}
+function buildBolt(kit: Kit) {
+  kit.cylinder('steel', '#c3c8d0', 0.024, 0.62, [0.26, 1.1, -0.1], { axis: 'x', sides: 10 });
+  kit.box('paint', '#e0a01e', [0.05, 0.13, 0.05], [0.16, 1.04, -0.12], { bevel: 0.01 });
+}
+
+/** Bolted at first. Whoever comes down the ladder slides the bolt back, then it stays open. */
+function Hatch() {
+  const open = useGameStore((s) => s.view.doors.hatch === 'open');
+  const leaf = useRef<Group>(null);
+  const bolt = useRef<Group>(null);
+  const travel = useRef(open ? 1 : 0);
+  useFrame((_, delta) => {
+    const t = Math.min(1, Math.max(0, travel.current + (open ? delta : -delta * 2) * 0.9));
+    travel.current = t;
+    // First the bolt, then the plate slides into the wall.
+    const slide = Math.max(0, (t - 0.3) / 0.7);
+    if (bolt.current) bolt.current.position.x = -0.28 * Math.min(1, t / 0.25);
+    if (leaf.current) leaf.current.position.x = -slide * slide * (3 - 2 * slide) * HATCH.width;
+  });
+  return (
+    <group position={[HATCH.x, HATCH.y, HATCH.z]}>
+      <group ref={leaf}>
+        <Model build={buildHatch} />
+        <group ref={bolt}>
+          <Model build={buildBolt} />
+        </group>
+      </group>
+      {!open && (
+        <RigidBody type="fixed" colliders={false}>
+          <CuboidCollider
+            args={[HATCH.width / 2, HATCH.height / 2, 0.08]}
+            position={[0, HATCH.height / 2, 0]}
+          />
+        </RigidBody>
+      )}
+    </group>
+  );
+}
+
 export function Doors() {
   const exitOpen = useGameStore((s) => s.view.exit === 'open');
   return (
     <>
-      {DOOR_IDS.map((id) => (
+      {SLIDING_DOORS.map((id) => (
         <InteriorDoor key={id} id={id} />
       ))}
+      <Hatch />
       <SlidingDoor
         spec={EXIT_DOOR}
         open={exitOpen}

@@ -1644,22 +1644,30 @@ kbd {
 .gh-doc__sheet li {
   padding-left: 6px;
 }
-.gh-doc__chip {
-  display: inline-block;
-  width: 46px;
-  height: 20px;
-  margin-right: 14px;
-  border: 2px solid #22211e;
-  vertical-align: -1px;
+/* The shape of a switch colour: readable without seeing colours. */
+.switch-shape {
+  width: 0.95em;
+  height: 0.95em;
+  margin-right: 0.35em;
+  vertical-align: -0.12em;
+  stroke: #fff;
+  stroke-width: 8;
+  stroke-linejoin: round;
 }
-.gh-doc__chip--red {
-  background: #c8291d;
+.switch-shape--red {
+  fill: #d8301f;
 }
-.gh-doc__chip--yellow {
-  background: #edb30f;
+.switch-shape--yellow {
+  fill: #edb30f;
 }
-.gh-doc__chip--blue {
-  background: #2360c4;
+.switch-shape--blue {
+  fill: #2f6fe0;
+}
+.gh-doc .switch-shape {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.6em;
+  stroke: #22211e;
 }
 .gh-doc__warning {
   padding-top: 12px;

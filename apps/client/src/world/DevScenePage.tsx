@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import { create } from 'zustand';
 import { RENDERER } from './renderer';
 import { PostFX } from './effects/PostFX';
-import { loadDisplayFont } from './facility/decals';
+import { loadDisplayFont } from './facility/paint';
 import { Facility } from './facility/Facility';
 import { IDLE_VIEW, useGameStore, worldFx } from './game-store';
 import { Torches } from './Hands';

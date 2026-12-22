@@ -1,12 +1,19 @@
 /** A player over a real WebSocket: walks at legal speed, uses things by asking the server. */
 import {
+  DOOR_FIELDS,
+  FALL,
+  footing,
   GAME_EVENTS,
   GAME_MESSAGES,
   GAME_PHASES,
+  GRAVITY,
+  LADDER_SPEED,
+  LADDER_WELL,
   NETWORK_TICK_HZ,
   PLAYER_CENTER_Y,
   freshStamina,
   maySprint,
+  quantizeYaw,
   restStamina,
   spendStamina,
   SPRINT_SPEED,
@@ -16,6 +23,7 @@ import {
   walkSpeed,
   type DoorId,
   type InteractableId,
+  type MovementState,
   type Notice,
   type Point3,
   type SwitchColor,
@@ -31,7 +39,7 @@ import {
   type Joined,
 } from './rooms-helpers.js';
 
-export interface GameFields {
+export interface GameFields extends Record<(typeof DOOR_FIELDS)[DoorId], number> {
   phase: number;
   timeLeft: number;
   water: number;
@@ -44,19 +52,22 @@ export interface GameFields {
   generator: number;
   pump: number;
   exit: number;
-  doorPump: number;
-  doorGenerator: number;
-  doorControl: number;
   round: number;
   radioSpeaker: string;
   stations: { spot: number; user: string; device: number }[];
 }
+
+const TICK = 1 / NETWORK_TICK_HZ;
 
 export class Bot {
   position: Point3 = { x: 0, y: 0, z: 0 };
   readonly notices: Notice[] = [];
   sequence: SwitchColor[] | null = null;
   readonly stamina = freshStamina();
+  /** Delay of the next message in milliseconds, to play a bad connection. The order stays. */
+  lag: (() => number) | null = null;
+  private readonly delayed: { at: number; type: string; payload: object }[] = [];
+  private limpsUntil = 0;
 
   constructor(readonly joined: Joined) {
     joined.room.onMessage(GAME_EVENTS.notice, (m: { notice: Notice }) => {
@@ -84,41 +95,88 @@ export class Bot {
     };
   }
   send(type: string, payload: object = {}) {
-    this.joined.room.send(type, payload);
+    if (!this.lag) {
+      this.joined.room.send(type, payload);
+      return;
+    }
+    const now = performance.now();
+    const at = Math.max(this.delayed.at(-1)?.at ?? 0, now + this.lag());
+    this.delayed.push({ at, type, payload });
+    setTimeout(() => {
+      while (this.delayed[0] && this.delayed[0].at <= performance.now() + 1) {
+        const message = this.delayed.shift()!;
+        this.joined.room.send(message.type, message.payload);
+      }
+    }, at - now);
   }
-  /** Runs in a straight line as long as the stamina lasts, one update per network tick. */
+  /** Everything it said has left. */
+  async settled() {
+    while (this.delayed.length > 0) await sleep(20);
+  }
+  private move(state: MovementState, facing = 0) {
+    const { x, y, z } = this.position;
+    this.send('move', { x: q(x), y: q(y), z: q(z), yaw: quantizeYaw(facing), state });
+    return sleep(TICK * 1000);
+  }
+  /**
+   * Runs in a straight line as long as the stamina lasts, one update per network tick, over ramps
+   * and stairs too.
+   */
   async walk(x: number, z: number) {
+    const p = this.position;
     for (;;) {
-      const running = maySprint(this.stamina, this.game.fuseHolder === this.id);
-      if (running) spendStamina(this.stamina, 1 / NETWORK_TICK_HZ / STAMINA.sprintSeconds);
-      else restStamina(this.stamina, 1 / NETWORK_TICK_HZ, false);
-      const step = (running ? SPRINT_SPEED : walkSpeed(this.stamina)) / NETWORK_TICK_HZ;
-      const dx = x - this.position.x;
-      const dz = z - this.position.z;
+      const [dx, dz] = [x - p.x, z - p.z];
       const d = Math.hypot(dx, dz);
       if (d < 0.01) return;
-      const k = Math.min(1, step / d);
-      this.position.x += dx * k;
-      this.position.z += dz * k;
-      this.position.y = floorHeight(this.position.x, this.position.z) + PLAYER_CENTER_Y;
-      this.send('move', {
-        x: q(this.position.x),
-        y: q(this.position.y),
-        z: q(this.position.z),
-        yaw: 0,
-        state: running ? 'run' : 'walk',
-      });
-      await sleep(1000 / NETWORK_TICK_HZ);
+      const heavy = this.game.fuseHolder === this.id;
+      const ground = footing(p.x, p.z, p.y - PLAYER_CENTER_Y, dx, dz, heavy);
+      const limping = performance.now() < this.limpsUntil;
+      const running = maySprint(this.stamina, heavy) && !limping;
+      if (running) spendStamina(this.stamina, (TICK * ground.stamina) / STAMINA.sprintSeconds);
+      else restStamina(this.stamina, TICK, false);
+      const pace = running ? SPRINT_SPEED : walkSpeed(this.stamina);
+      const k = Math.min(1, (pace * ground.speed * (limping ? FALL.limpFactor : 1) * TICK) / d);
+      p.x += dx * k;
+      p.z += dz * k;
+      p.y = floorHeight(p.x, p.z, p.y - PLAYER_CENTER_Y) + PLAYER_CENTER_Y;
+      await this.move(running ? 'run' : 'walk', Math.atan2(dx, dz));
     }
+  }
+  /** Takes hold of the ladder in the shaft and climbs up or down until its feet are this high. */
+  async climb(feet: number) {
+    const goal = feet + PLAYER_CENTER_Y;
+    this.position.z = LADDER_WELL.minZ + 0.3;
+    while (Math.abs(goal - this.position.y) > 0.001) {
+      const left = goal - this.position.y;
+      this.position.y += Math.sign(left) * Math.min(Math.abs(left), LADDER_SPEED * TICK);
+      await this.move('climb', Math.PI);
+    }
+  }
+  /** Steps over an edge towards (x, z) and falls until its feet are this high. */
+  async fall(x: number, z: number, feet: number) {
+    const p = this.position;
+    const from = p.y;
+    const goal = feet + PLAYER_CENTER_Y;
+    for (let speed = 0; p.y > goal;) {
+      const d = Math.hypot(x - p.x, z - p.z);
+      const k = d > 0 ? Math.min(1, (walkSpeed(this.stamina) * TICK) / d) : 0;
+      p.x += (x - p.x) * k;
+      p.z += (z - p.z) * k;
+      speed += GRAVITY * TICK;
+      p.y = Math.max(goal, p.y - speed * TICK);
+      if (p.y > goal) await this.move('fall');
+    }
+    if (from - goal >= FALL.hurtMetres) {
+      this.limpsUntil = performance.now() + FALL.limpSeconds * 1000;
+    }
+    await this.move('idle');
   }
   async path(...points: [number, number][]) {
     for (const [x, z] of points) await this.walk(x, z);
   }
   /** Opens a door unless it already is; waits out a lockdown. */
   async openDoor(id: DoorId) {
-    const field = (
-      { generator: 'doorGenerator', control: 'doorControl', pump: 'doorPump' } as const
-    )[id];
+    const field = DOOR_FIELDS[id];
     for (let i = 0; i < 80 && this.game[field] !== 1; i++) await this.use(`door.${id}`);
   }
   async use(target: InteractableId) {

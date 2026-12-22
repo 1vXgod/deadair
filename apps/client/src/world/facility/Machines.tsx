@@ -16,13 +16,18 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
 } from 'three';
+import { translate, useLanguage } from '../../i18n';
+import { fallHeight, fallSeconds } from '../falling';
 import { activeIncident, useGameStore, worldFx } from '../game-store';
-import { DISPLAY_FONT, SWITCH_HEX } from './decals';
+import { SWITCH_SHAPES } from '../switch-shapes';
+import { SWITCH_HEX } from './decals';
 import { buildFuse } from './fuse-model';
 import type { Kit } from './kit';
 import { blink } from './blink';
 import { Lamp } from './Lamp';
 import { Model } from './Model';
+import { DISPLAY_FONT } from './paint';
+import { drawScreen, SCREEN_KINDS } from './screens';
 
 const view = () => useGameStore.getState().view;
 
@@ -77,6 +82,48 @@ function buildLeverBase(kit: Kit) {
 
 const SWITCH_THROW_MS = 520;
 
+/** The shape that belongs to the colour, bright on black. */
+function shapeTexture(color: SwitchColor): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#101317';
+  c.fillRect(0, 0, 128, 128);
+  c.beginPath();
+  const shape = SWITCH_SHAPES[color];
+  if (shape === 'circle') c.arc(64, 64, 40, 0, Math.PI * 2);
+  else for (const [x, y] of shape) c.lineTo(18 + x * 0.92, 18 + y * 0.92);
+  c.closePath();
+  c.fillStyle = SWITCH_HEX[color];
+  c.fill();
+  c.lineJoin = 'round';
+  c.lineWidth = 9;
+  c.strokeStyle = '#ffffff';
+  c.stroke();
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Under the lever, lit from inside like the lamps next to it. */
+function SwitchTag({ color }: { color: SwitchColor }) {
+  const map = useMemo(() => shapeTexture(color), [color]);
+  useEffect(() => () => map.dispose(), [map]);
+  return (
+    <mesh position={[0, -0.46, 0.036]}>
+      <planeGeometry args={[0.25, 0.25]} />
+      <meshStandardMaterial
+        map={map}
+        roughness={0.6}
+        emissive="#ffffff"
+        emissiveMap={map}
+        emissiveIntensity={0.55}
+      />
+    </mesh>
+  );
+}
+
 function GeneratorSwitch({ color }: { color: SwitchColor }) {
   const lever = useRef<Group>(null);
   const p = INTERACT_POINTS[`generator.${color}`];
@@ -101,6 +148,7 @@ function GeneratorSwitch({ color }: { color: SwitchColor }) {
   return (
     <group position={[p.x + 0.33, p.y, p.z]} rotation={[0, -Math.PI / 2, 0]}>
       <Model build={buildLeverBase} />
+      <SwitchTag color={color} />
       <group ref={lever} position={[0, -0.02, 0.04]}>
         <Model build={buildLever} />
         <mesh position={[0, 0.3, 0.05]} material={handle} castShadow>
@@ -293,108 +341,6 @@ function Pump() {
 // Screens
 // ---------------------------------------------------------------------------
 
-interface Systems {
-  power: boolean;
-  pumps: boolean;
-  exit: boolean;
-}
-const ALERT = '#ff5a45';
-const GOOD = '#6dffa4';
-
-function drawScreen(kind: number, systems: Systems): CanvasTexture {
-  const restored = systems.power && systems.pumps;
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 288;
-  const c = canvas.getContext('2d')!;
-  const blue = kind !== 2;
-  const main = blue ? '#7db4ff' : restored ? GOOD : '#ff6a55';
-  c.fillStyle = blue ? '#06142b' : restored ? '#04190e' : '#220605';
-  c.fillRect(0, 0, 384, 288);
-  c.strokeStyle = blue
-    ? 'rgba(90,150,255,0.18)'
-    : restored
-      ? 'rgba(90,255,150,0.14)'
-      : 'rgba(255,90,70,0.16)';
-  for (let x = 0; x < 384; x += 24) c.strokeRect(x, 0, 24, 288);
-  for (let y = 0; y < 288; y += 24) c.strokeRect(0, y, 384, 24);
-  c.fillStyle = main;
-  c.strokeStyle = main;
-  c.lineWidth = 3;
-  c.font = `700 30px ${DISPLAY_FONT}`;
-  if (kind === 0) {
-    // Floor plan of the facility (the real one).
-    c.fillText('SECTOR B  LEVEL 0 / -1', 16, 34);
-    const rooms: [number, number, number, number, string][] = [
-      [150, 92, 84, 76, 'HALL'],
-      [262, 100, 62, 62, 'GEN'],
-      [40, 104, 48, 50, 'CTRL'],
-      [158, 210, 68, 60, 'PUMP'],
-      [180, 58, 24, 28, ''],
-    ];
-    for (const [x, y, w, h, label] of rooms) {
-      c.strokeRect(x, y, w, h);
-      c.font = `600 19px ${DISPLAY_FONT}`;
-      c.fillText(label, x + 7, y + h / 2 + 7);
-    }
-    for (const [x, y, w, h] of [
-      [234, 122, 28, 14],
-      [88, 122, 62, 14],
-      [184, 168, 16, 42],
-    ] as const)
-      c.strokeRect(x, y, w, h);
-    for (const [x, y, ok] of [
-      [308, 112, systems.power],
-      [214, 222, systems.pumps],
-      [192, 66, systems.exit],
-    ] as const) {
-      c.fillStyle = ok ? GOOD : ALERT;
-      c.fillRect(x, y, 11, 11);
-    }
-  } else if (kind === 1) {
-    c.fillText('WATER / LOAD', 16, 34);
-    for (let k = 0; k < 3; k++) {
-      c.globalAlpha = 1 - k * 0.3;
-      c.beginPath();
-      for (let x = 0; x < 352; x += 4) {
-        const y = 120 + k * 52 - Math.sin(x * 0.03 + k * 2) * 18 - Math.sin(x * 0.11 + k) * 7;
-        if (x === 0) c.moveTo(16, y);
-        else c.lineTo(16 + x, y);
-      }
-      c.stroke();
-    }
-    c.globalAlpha = 1;
-  } else if (kind === 2) {
-    c.font = `800 52px ${DISPLAY_FONT}`;
-    c.fillText(restored ? 'SYSTEMS ONLINE' : 'SYSTEM FAILURE', 30, 92);
-    c.font = `600 27px ${DISPLAY_FONT}`;
-    for (const [i, [line, ok]] of (
-      [
-        [`MAIN POWER ........ ${systems.power ? 'ONLINE' : 'OFFLINE'}`, systems.power],
-        [`WATER PUMPS ....... ${systems.pumps ? 'ONLINE' : 'OFFLINE'}`, systems.pumps],
-        [`EVACUATION LIFT ... ${systems.exit ? 'OPEN' : 'LOCKED'}`, systems.exit],
-      ] as const
-    ).entries()) {
-      c.fillStyle = ok ? GOOD : ALERT;
-      c.fillText(line, 32, 146 + i * 40);
-    }
-    c.strokeRect(12, 12, 360, 264);
-  } else {
-    c.font = `500 19px "Consolas", monospace`;
-    for (let i = 0; i < 11; i++)
-      c.fillText(
-        `${(i * 7919 + 4096).toString(16).padStart(6, '0')}  ${'#'.repeat(3 + ((i * 5) % 11))}`,
-        16,
-        32 + i * 24,
-      );
-  }
-  c.fillStyle = 'rgba(0,0,0,0.22)';
-  for (let y = 0; y < 288; y += 4) c.fillRect(0, y, 384, 1.6);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-}
-
 /** position, turn around Y, tilt around X, width, height, picture */
 const SCREENS: [number, number, number, number, number, number, number, number][] = [
   ...[2, 0, 2, 1, 3].map(
@@ -431,9 +377,10 @@ function Screens() {
   const power = useGameStore((s) => s.view.generator === 'running');
   const pumps = useGameStore((s) => s.view.pump === 'running');
   const exit = useGameStore((s) => s.view.exit === 'open');
+  const language = useLanguage();
   const textures = useMemo(
-    () => [0, 1, 2, 3].map((kind) => drawScreen(kind, { power, pumps, exit })),
-    [power, pumps, exit],
+    () => SCREEN_KINDS.map((kind) => drawScreen(kind, { power, pumps, exit }, language)),
+    [power, pumps, exit, language],
   );
   const materials = useMemo(
     () => textures.map((map) => new MeshBasicMaterial({ map, toneMapped: false })),
@@ -526,13 +473,20 @@ function LooseFuse() {
   const visible = useGameStore((s) => s.view.fuse === 'world');
   const p = useGameStore((s) => s.view.fusePosition);
   const halo = useRef<Mesh>(null);
+  const body = useRef<Group>(null);
   useFrame(({ clock }) => {
     if (halo.current) halo.current.scale.setScalar(1 + 0.16 * Math.sin(clock.elapsedTime * 3));
+    // Dropped over a railing: it falls, tumbling, and bounces.
+    const { metres, startedAt } = worldFx.fuseFall;
+    const age = (performance.now() - startedAt) / 1000;
+    const left = Math.max(0, 1 - age / fallSeconds(Math.max(0.01, metres)));
+    body.current?.position.setY(fallHeight(metres, age));
+    body.current?.rotation.set(left * metres * 2.4, 0.6, left * metres);
   });
   if (!visible) return null;
   return (
     <group position={[p.x, p.y, p.z]}>
-      <group rotation={[0, 0.6, 0]} scale={1.25}>
+      <group ref={body} rotation={[0, 0.6, 0]} scale={1.25}>
         <Model build={buildFuse} />
       </group>
       <mesh ref={halo} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
@@ -544,7 +498,7 @@ function LooseFuse() {
   );
 }
 
-function paperTexture(): CanvasTexture {
+function paperTexture(title: string, subtitle: string): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 192;
   canvas.height = 256;
@@ -555,10 +509,10 @@ function paperTexture(): CanvasTexture {
   c.fillRect(0, 0, 192, 36);
   c.fillStyle = '#f3ecd8';
   c.font = `800 26px ${DISPLAY_FONT}`;
-  c.fillText('G-01 START-UP', 14, 27);
+  c.fillText(title, 14, 27, 164);
   c.fillStyle = '#2a2a2a';
   c.font = `700 21px ${DISPLAY_FONT}`;
-  c.fillText('SWITCH SEQUENCE', 14, 66);
+  c.fillText(subtitle, 14, 66, 164);
   c.fillStyle = 'rgba(40,40,40,0.55)';
   for (let i = 0; i < 9; i++) c.fillRect(14, 84 + i * 17, 90 + ((i * 47) % 74), 5);
   const texture = new CanvasTexture(canvas);
@@ -568,7 +522,15 @@ function paperTexture(): CanvasTexture {
 
 function DocumentSheet() {
   const spot = useGameStore((s) => DOCUMENT_SPOTS[s.view.documentSpot] ?? DOCUMENT_SPOTS[0]!);
-  const texture = useMemo(() => paperTexture(), []);
+  const language = useLanguage();
+  const texture = useMemo(
+    () =>
+      paperTexture(
+        translate(language, 'game.doc.title').toUpperCase(),
+        translate(language, 'screen.sequence').toUpperCase(),
+      ),
+    [language],
+  );
   useEffect(() => () => texture.dispose(), [texture]);
   return (
     <group position={[spot.x, spot.y, spot.z]} rotation={[0, spot.rotationY, 0]}>
